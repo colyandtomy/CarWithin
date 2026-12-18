@@ -515,9 +515,8 @@ class MainActivity : ComponentActivity() {
             (page == Page.HOME && service != null && state.carLifeRunning && state.pictureReady)
         val hasModal = result != null || releaseDetails != null || downloadingUpdate != null
         val preserveVirtualIme = previewVisible && fullAmapEnabled && !hasModal
-        // Keep Home eligible for Back while the preview's input method belongs to the virtual display.
-        val previewFocusFlag = if (inFullscreen) WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            else WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        // Keep Back/gesture input deliverable while the preview's input method belongs to the virtual display.
+        val previewFocusFlag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
         DisposableEffect(preserveVirtualIme, previewFocusFlag) {
             if (preserveVirtualIme) window.addFlags(previewFocusFlag)
             onDispose {
@@ -535,8 +534,8 @@ class MainActivity : ComponentActivity() {
                 fullscreenMenuHint = false
                 return@LaunchedEffect
             }
-            if (!navigationPreferences.getBoolean("fullscreen_drawer_hint_seen", false)) {
-                navigationPreferences.edit().putBoolean("fullscreen_drawer_hint_seen", true).apply()
+            if (!navigationPreferences.getBoolean("fullscreen_drawer_hint_seen_v2", false)) {
+                navigationPreferences.edit().putBoolean("fullscreen_drawer_hint_seen_v2", true).apply()
                 fullscreenMenuHint = true
                 delay(3_200)
                 fullscreenMenuHint = false
@@ -570,13 +569,14 @@ class MainActivity : ComponentActivity() {
                 if (!floatingPreview) {
                     val drawerWidth = (maxWidth * 0.38f).coerceAtMost(360.dp)
                         .coerceAtLeast(minOf(280.dp, maxWidth * 0.86f))
-                    // Invisible right-edge middle band: swipe left to open the drawer.
+                    // Invisible right-side band spanning the edge, system back strip and the 16:9 letterbox:
+                    // swipe left to open the drawer, including gestures that start right at the bezel.
                     if (!fullscreenMenuOpen) {
                         Box(
                             Modifier
                                 .align(Alignment.CenterEnd)
-                                .fillMaxHeight(0.36f)
-                                .width(24.dp)
+                                .fillMaxHeight(0.65f)
+                                .width(72.dp)
                                 .systemGestureExclusion()
                                 .pointerInput(Unit) {
                                     var drag = 0f
@@ -587,7 +587,7 @@ class MainActivity : ComponentActivity() {
                                             change.consume()
                                         },
                                         onDragEnd = {
-                                            if (drag <= -36.dp.toPx()) {
+                                            if (drag <= -24.dp.toPx()) {
                                                 fullscreenMenuHint = false
                                                 fullscreenMenuOpen = true
                                             }
@@ -682,7 +682,7 @@ class MainActivity : ComponentActivity() {
                         exit = fadeOut(tween(300)),
                         label = "CarLife fullscreen hint",
                     ) {
-                        Text("从右侧边缘向左滑，打开全屏菜单",
+                        Text("从屏幕右侧稍向内向左滑，打开全屏菜单",
                             modifier = Modifier
                                 .background(UiColor.Black.copy(alpha = 0.74f), RoundedCornerShape(20.dp))
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
