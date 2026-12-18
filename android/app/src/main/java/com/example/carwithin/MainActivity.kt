@@ -32,6 +32,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -164,10 +167,53 @@ class MainActivity : ComponentActivity() {
     private val navigationPreferences by lazy { getSharedPreferences("android_navigation", MODE_PRIVATE) }
     private var fullAmapEnabled by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
+    private var immersiveFullscreen by mutableStateOf(false)
+    private var cutoutModeBeforeImmersive: Int? = null
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         floatingPreview = isInPictureInPictureMode
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Re-hide bars after a dialog, notification shade, or PiP return gives the window focus back.
+        if (hasFocus && immersiveFullscreen) applyImmersiveWindow(true)
+    }
+
+    private fun updateImmersiveFullscreen(enabled: Boolean) {
+        if (immersiveFullscreen == enabled) return
+        immersiveFullscreen = enabled
+        applyImmersiveWindow(enabled)
+    }
+
+    private fun applyImmersiveWindow(enabled: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (cutoutModeBeforeImmersive == null) cutoutModeBeforeImmersive = window.attributes.layoutInDisplayCutoutMode
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                if (window.attributes.layoutInDisplayCutoutMode != mode) {
+                    window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = mode }
+                }
+            }
+            // Sticky immersive: edge swipe transiently reveals bars, then they auto-hide.
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cutoutModeBeforeImmersive?.let { mode ->
+                    window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = mode }
+                }
+            }
+            cutoutModeBeforeImmersive = null
+        }
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -467,6 +513,11 @@ class MainActivity : ComponentActivity() {
             onDispose {
                 if (preserveVirtualIme) window.clearFlags(previewFocusFlag)
             }
+        }
+        val immersiveFullscreen = page == Page.FULLSCREEN && service != null && !floatingPreview
+        DisposableEffect(immersiveFullscreen) {
+            updateImmersiveFullscreen(immersiveFullscreen)
+            onDispose { if (immersiveFullscreen) updateImmersiveFullscreen(false) }
         }
         val fullscreenLandscape = page == Page.FULLSCREEN && !floatingPreview && service != null && state.width >= state.height
         DisposableEffect(fullscreenLandscape) {
