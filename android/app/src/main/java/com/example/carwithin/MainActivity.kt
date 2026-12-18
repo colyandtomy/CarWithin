@@ -32,6 +32,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,6 +71,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.carwithin.ui.theme.CarWithinTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -105,9 +109,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -165,10 +175,53 @@ class MainActivity : ComponentActivity() {
     private val navigationPreferences by lazy { getSharedPreferences("android_navigation", MODE_PRIVATE) }
     private var fullAmapEnabled by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
+    private var immersiveFullscreen by mutableStateOf(false)
+    private var cutoutModeBeforeImmersive: Int? = null
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         floatingPreview = isInPictureInPictureMode
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Re-hide bars after a dialog, notification shade, or PiP return gives the window focus back.
+        if (hasFocus && immersiveFullscreen) applyImmersiveWindow(true)
+    }
+
+    private fun updateImmersiveFullscreen(enabled: Boolean) {
+        if (immersiveFullscreen == enabled) return
+        immersiveFullscreen = enabled
+        applyImmersiveWindow(enabled)
+    }
+
+    private fun applyImmersiveWindow(enabled: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (cutoutModeBeforeImmersive == null) cutoutModeBeforeImmersive = window.attributes.layoutInDisplayCutoutMode
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                if (window.attributes.layoutInDisplayCutoutMode != mode) {
+                    window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = mode }
+                }
+            }
+            // Sticky immersive: edge swipe transiently reveals bars, then they auto-hide.
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cutoutModeBeforeImmersive?.let { mode ->
+                    window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = mode }
+                }
+            }
+            cutoutModeBeforeImmersive = null
+        }
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -369,6 +422,8 @@ class MainActivity : ComponentActivity() {
             Page.SUPPORT_INFO -> if (supportRoot == Page.COFFEE) 3 else 5
         }
         var checking by remember { mutableStateOf(false) }
+        var fullscreenMenuOpen by remember { mutableStateOf(false) }
+        var fullscreenMenuHint by remember { mutableStateOf(false) }
         var result by remember { mutableStateOf<UpdateResult?>(null) }
         var releaseDetails by remember { mutableStateOf<AndroidReleaseDetails?>(null) }
         var downloadingUpdate by remember { mutableStateOf<Pair<AndroidUpdates.Update, Boolean>?>(null) }
@@ -469,6 +524,24 @@ class MainActivity : ComponentActivity() {
                 if (preserveVirtualIme) window.clearFlags(previewFocusFlag)
             }
         }
+        val immersiveFullscreen = page == Page.FULLSCREEN && service != null && !floatingPreview
+        DisposableEffect(immersiveFullscreen) {
+            updateImmersiveFullscreen(immersiveFullscreen)
+            onDispose { if (immersiveFullscreen) updateImmersiveFullscreen(false) }
+        }
+        LaunchedEffect(immersiveFullscreen) {
+            if (!immersiveFullscreen) {
+                fullscreenMenuOpen = false
+                fullscreenMenuHint = false
+                return@LaunchedEffect
+            }
+            if (!navigationPreferences.getBoolean("fullscreen_drawer_hint_seen", false)) {
+                navigationPreferences.edit().putBoolean("fullscreen_drawer_hint_seen", true).apply()
+                fullscreenMenuHint = true
+                delay(3_200)
+                fullscreenMenuHint = false
+            }
+        }
         val fullscreenLandscape = page == Page.FULLSCREEN && !floatingPreview && service != null && state.width >= state.height
         DisposableEffect(fullscreenLandscape) {
             requestedOrientation = if (fullscreenLandscape) {
@@ -495,15 +568,126 @@ class MainActivity : ComponentActivity() {
                     BatteryOverlay(card, Modifier.fillMaxSize())
                 }
                 if (!floatingPreview) {
-                    TextButton(onClick = { back() }, modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding()) {
-                        Text("‹ 完成", color = UiColor.White)
+                    val drawerWidth = (maxWidth * 0.38f).coerceAtMost(360.dp)
+                        .coerceAtLeast(minOf(280.dp, maxWidth * 0.86f))
+                    // Invisible right-edge middle band: swipe left to open the drawer.
+                    if (!fullscreenMenuOpen) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight(0.36f)
+                                .width(24.dp)
+                                .systemGestureExclusion()
+                                .pointerInput(Unit) {
+                                    var drag = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { drag = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            drag += dragAmount
+                                            change.consume()
+                                        },
+                                        onDragEnd = {
+                                            if (drag <= -36.dp.toPx()) {
+                                                fullscreenMenuHint = false
+                                                fullscreenMenuOpen = true
+                                            }
+                                        },
+                                        onDragCancel = { drag = 0f },
+                                    )
+                                },
+                        )
                     }
-                    if (state.carLifeRunning && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                        TextButton(onClick = {
-                            openFloatingWindow(state)
-                        }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
-                            Text("悬浮窗", color = UiColor.White)
+                    BackHandler(enabled = fullscreenMenuOpen) { fullscreenMenuOpen = false }
+                    AnimatedVisibility(
+                        visible = fullscreenMenuOpen,
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(140)),
+                        label = "CarLife fullscreen scrim",
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(UiColor.Black.copy(alpha = 0.45f))
+                                .pointerInput(Unit) { detectTapGestures { fullscreenMenuOpen = false } },
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = fullscreenMenuOpen,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        enter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it },
+                        exit = slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it },
+                        label = "CarLife fullscreen drawer",
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(drawerWidth)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                )
+                                .pointerInput(Unit) {
+                                    var closeDrag = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { closeDrag = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            closeDrag += dragAmount
+                                            if (closeDrag > 0f) change.consume()
+                                        },
+                                        onDragEnd = {
+                                            if (closeDrag >= 48.dp.toPx()) fullscreenMenuOpen = false
+                                        },
+                                        onDragCancel = { closeDrag = 0f },
+                                    )
+                                },
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
+                            tonalElevation = 3.dp,
+                            shadowElevation = 12.dp,
+                        ) {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .safeDrawingPadding()
+                                    .padding(vertical = 8.dp),
+                            ) {
+                                FullscreenDrawerAction("退出全屏") {
+                                    fullscreenMenuOpen = false
+                                    back()
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.padding(horizontal = 16.dp))
+                                if (state.carLifeRunning && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                                    FullscreenDrawerAction("悬浮窗") {
+                                        fullscreenMenuOpen = false
+                                        openFloatingWindow(state)
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                        modifier = Modifier.padding(horizontal = 16.dp))
+                                }
+                                FullscreenDrawerAction("停止 CarLife", danger = true) {
+                                    fullscreenMenuOpen = false
+                                    service.stopCarLife()
+                                    back()
+                                }
+                            }
                         }
+                    }
+                    AnimatedVisibility(
+                        visible = fullscreenMenuHint,
+                        modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 28.dp),
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(300)),
+                        label = "CarLife fullscreen hint",
+                    ) {
+                        Text("从右侧边缘向左滑，打开全屏菜单",
+                            modifier = Modifier
+                                .background(UiColor.Black.copy(alpha = 0.74f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            color = UiColor.White,
+                            style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -1670,6 +1854,24 @@ private val Red = UiColor(0xFFBA3650)
 private val Purple = UiColor(0xFF9E33B7)
 private val Green = UiColor(0xFF357E46)
 private val Gray = UiColor(0xFF686870)
+
+@Composable
+private fun FullscreenDrawerAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        shape = RoundedCornerShape(0.dp),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Start,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
 
 @Composable
 private fun NavigationButton(
