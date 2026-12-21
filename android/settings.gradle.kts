@@ -24,3 +24,11 @@ dependencyResolutionManagement {
 
 rootProject.name = "CarWithin"
 include(":app")
+include(":core:model")
+include(":core:protocol")
+include(":core:session")
+include(":core:media")
+include(":core:data")
+include(":core:platform")
+include(":core:designsystem")
+include(":feature:projection")

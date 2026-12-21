@@ -1,0 +1,22 @@
+package com.example.carwithin.core.model.connection;
+
+import java.util.Locale;
+
+/** Verified instrument identity (device name + Wi-Fi MAC). */
+public record PeerTarget(String name, String mac) {
+    public PeerTarget {
+        name = name.trim();
+        mac = mac.trim().toLowerCase(Locale.ROOT);
+        if (name.isEmpty() || mac.equals("00:00:00:00:00:00") || mac.equals("02:00:00:00:00:00") ||
+                mac.equals("ff:ff:ff:ff:ff:ff") || !mac.matches("(?:[0-9a-f]{2}:){5}[0-9a-f]{2}"))
+            throw new IllegalArgumentException("请输入完整设备名称和 MAC 地址");
+    }
+
+    public boolean matches(String deviceName, String address) {
+        return name.equals(deviceName) && mac.equalsIgnoreCase(address);
+    }
+
+    public boolean matchesOwner(String deviceName, String networkName, String address) {
+        return mac.equalsIgnoreCase(address) && (name.equals(deviceName) || name.equals(networkName));
+    }
+}
