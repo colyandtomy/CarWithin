@@ -11,28 +11,7 @@ import android.util.Log
 import java.nio.ByteBuffer
 import java.util.concurrent.ArrayBlockingQueue
 
-internal class BrowserAudioFeed {
-    private val listeners = mutableSetOf<ArrayBlockingQueue<ByteArray>>()
-
-    @Synchronized fun join() = ArrayBlockingQueue<ByteArray>(12).also { listeners.add(it) }
-    @Synchronized fun leave(queue: ArrayBlockingQueue<ByteArray>) { listeners.remove(queue) }
-
-    @Synchronized
-    fun send(rate: Int, channels: Int, pcm: ByteArray) {
-        if (listeners.isEmpty()) return
-        val packet = ByteBuffer.allocate(12 + pcm.size).putInt(rate).putInt(channels)
-            .putInt(pcm.size).put(pcm).array()
-        listeners.forEach { queue ->
-            if (!queue.offer(packet)) {
-                queue.poll()
-                queue.offer(packet)
-            }
-        }
-    }
-}
-
 internal class CarLifeAudio(
-    private val browser: BrowserAudioFeed?,
     private val navigation: Boolean,
     private val excludeFromCapture: Boolean = false,
     private val physicalOutput: (() -> AudioDeviceInfo?)? = null,
@@ -140,10 +119,6 @@ internal class CarLifeAudio(
 
     private fun play(pcm: ByteArray) {
         if (pcm.size % (channels * 2) != 0) return
-        if (browser != null) {
-            browser.send(rate, channels, pcm)
-            return
-        }
         val player = track?.takeUnless { it.isClosed } ?: createOutput().also { track = it }
         player.send(pcm)
     }

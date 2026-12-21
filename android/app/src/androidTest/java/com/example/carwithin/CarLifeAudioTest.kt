@@ -1,17 +1,12 @@
 package com.example.carwithin
 
-import java.nio.ByteBuffer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CarLifeAudioTest {
-    private fun field(value: Any, key: String): Any =
-        checkNotNull(value.javaClass.getDeclaredField(key).apply { isAccessible = true }.get(value))
-
     @Test fun singlePacketNavigationStartsAndEndMarkerReleasesWorker() {
-        val audio = CarLifeAudio(null, navigation = true)
+        val audio = CarLifeAudio(navigation = true)
         try {
             audio.configure(16000, 1, 16)
             audio.accept(ByteArray(2560), false)
@@ -29,7 +24,7 @@ class CarLifeAudioTest {
     }
 
     @Test fun deadPlayerRebuiltAndValidRepeatedFormatReused() {
-        val audio = CarLifeAudio(null, navigation = false)
+        val audio = CarLifeAudio(navigation = false)
         val frame = ByteArray(4096)
         try {
             audio.configure(44100, 2, 16)
@@ -52,30 +47,17 @@ class CarLifeAudioTest {
 
     @Test
     fun invalidFormatDiscardsPcmUntilValidFormatRecovers() {
-        val browser = BrowserAudioFeed()
-        val packets = browser.join()
-        val audio = CarLifeAudio(browser, navigation = false)
-
+        val audio = CarLifeAudio(navigation = false)
         try {
-            val pcm = byteArrayOf(1, 2, 3, 4)
-            audio.configure(44100, 2, 16)
-            audio.accept(pcm, aac = false)
-            assertEquals(44100, ByteBuffer.wrap(checkNotNull(packets.poll())).int)
-
             audio.configure(44100, 2, 8)
-            audio.accept(pcm, aac = false)
-            assertNull("Invalid configuration must discard PCM", packets.poll())
-
+            audio.accept(byteArrayOf(1, 2, 3, 4), aac = false)
+            assertNull(field(audio, "track"))
             audio.configure(16000, 1, 16)
-            audio.accept(pcm, aac = false)
-            val packet = ByteBuffer.wrap(checkNotNull(packets.poll()))
-            assertEquals(16000, packet.int)
-            assertEquals(1, packet.int)
-            assertEquals(pcm.size, packet.int)
-            assertArrayEquals(pcm, ByteArray(packet.remaining()).also { packet.get(it) })
-        } finally {
-            audio.close()
-            browser.leave(packets)
-        }
+            audio.accept(ByteArray(320), aac = false)
+            assertNotNull(field(audio, "track"))
+        } finally { audio.close() }
     }
+
+    private fun field(value: Any, key: String): Any =
+        checkNotNull(value.javaClass.getDeclaredField(key).apply { isAccessible = true }.get(value))
 }

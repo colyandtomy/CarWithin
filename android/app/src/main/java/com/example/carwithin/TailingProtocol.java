@@ -4,7 +4,7 @@ import java.io.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 
-/** Independently implemented from the Android TL-DASH-V2 wire capture. */
+/** EasyConn/PXC framing shared by the KYMCO H150 control and media channels. */
 public final class TailingProtocol {
     private TailingProtocol() {}
     public record Message(int command,int id,byte[] payload) {}
@@ -12,7 +12,7 @@ public final class TailingProtocol {
     public static Auxiliary readAuxiliary(InputStream in)throws IOException {
         ByteBuffer b=ByteBuffer.wrap(exact(in,8)).order(ByteOrder.LITTLE_ENDIAN);
         int command=b.getShort()&65535,size=b.getShort()&65535,token=b.getInt();
-        if(size>8192)throw new IOException("台铃配套帧超出支持长度");
+        if(size>8192)throw new IOException("EasyConn 配套帧超出支持长度");
         return new Auxiliary(command,token,exact(in,size));
     }
     public static byte[] auxiliary(int command,int token,byte[] payload) {
@@ -48,17 +48,5 @@ public final class TailingProtocol {
         byte[] b=new byte[size];int offset=0;
         while(offset<size){int n=in.read(b,offset,size-offset);if(n<0)throw new EOFException("对端已关闭连接");offset+=n;}
         return b;
-    }
-    public static void writeJpeg(OutputStream out,byte[] jpeg)throws IOException {
-        if(jpeg.length<4||jpeg[0]!=(byte)255||jpeg[1]!=(byte)216||jpeg[jpeg.length-2]!=(byte)255||jpeg[jpeg.length-1]!=(byte)217)
-            throw new IOException("JPEG帧不完整");
-        out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(jpeg.length).array());out.write(jpeg);out.flush();
-    }
-    public static boolean feedback(byte[] b){return b.length==8&&ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).getLong()==0x72;}
-    public static int auxiliarySize(byte[] head)throws IOException {
-        if(head.length!=8)throw new IOException("台铃配套通道头部长度不符");
-        ByteBuffer h=ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);int packed=h.getInt(),reserved=h.getInt(),size=packed>>>16;
-        if((packed&65535)!=16||reserved!=0||size<32||size>4096)throw new IOException("台铃配套通道头部与协议不符");
-        return size;
     }
 }

@@ -65,7 +65,6 @@ internal fun Context.currentHotspot(model: InstrumentModel): Hotspot? {
     val bssid = visible?.bssid
     val address = gateway.hostAddress ?: return null
     val peer = if (hotspotIdentity(ssid, bssid, address) != null) Target(ssid, bssid) else null
-    // ThinkerRide discovers the display via BLE. Zeeho verifies HUName against the selected SSID.
-    val route = P2pController.Route(peer, link.interfaceName, local, if (model.usesThinkerRide) null else gateway, network)
+    val route = P2pController.Route(peer, link.interfaceName, local, gateway, network)
     return Hotspot(route, ssid, bssid, address)
 }

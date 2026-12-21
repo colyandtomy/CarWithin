@@ -13,7 +13,7 @@ class KymcoH150Test {
     @Test
     fun presetReusesNs150gxOutputProfile() {
         val profile = InstrumentModel.KYMCO_H150.profile!!
-        assertEquals("光阳 H150（25 款，实验）", InstrumentModel.KYMCO_H150.title)
+        assertEquals("光阳 H150（25 款）", InstrumentModel.KYMCO_H150.title)
         assertEquals(1600, profile.width())
         assertEquals(700, profile.height())
         assertEquals(30, profile.fps())

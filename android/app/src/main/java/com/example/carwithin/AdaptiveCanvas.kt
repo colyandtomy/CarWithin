@@ -25,15 +25,3 @@ internal fun needsCanvasChange(current: Pair<Int, Int>, wanted: Pair<Int, Int>):
     val aspect = abs(w * y - h * x) > max(w * y, h * x) * .03
     return aspect || x > w * 1.25 || y > h * 1.25
 }
-
-/** Only one visible page drives sizing. Give another page a turn if the owner disappears. */
-internal class BrowserScreenOwner {
-    private var owner: String? = null
-    private var last = 0L
-    fun accepts(id: String, now: Long): Boolean {
-        if (owner != null && id != owner && now - last < 12_000) return false
-        owner = id
-        last = now
-        return true
-    }
-}
