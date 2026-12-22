@@ -46,7 +46,6 @@ import com.example.carwithin.core.designsystem.component.SettingRow
 import com.example.carwithin.core.model.profile.ProjectionDefaults
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
-import com.example.carwithin.feature.projection.navigation.Screen
 
 @Composable
 fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
@@ -67,13 +66,6 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
 
         SettingsGroup("车辆与连接") {
             SettingRow(
-                ImageVector.vectorResource(DesignR.drawable.ic_motor),
-                "车辆信息",
-                detail = model.title,
-                showChevron = false,
-            )
-            CardDivider()
-            SettingRow(
                 Icons.Outlined.Edit,
                 "车辆名称",
                 description = "CarWithin 内显示的车辆名称",
@@ -90,31 +82,11 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             )
             CardDivider()
             SettingRow(
-                ImageVector.vectorResource(DesignR.drawable.ic_console),
-                "详细车联设置",
-                description = "启动 CarLife、投屏、测试与日志",
-                onClick = { actions.selectTab(Screen.Console) },
-            )
-            CardDivider()
-            SettingRow(
                 ImageVector.vectorResource(DesignR.drawable.ic_output_screen),
                 "显示区域",
                 description = "调整仪表画布的显示边距",
                 enabled = !state.outputRunning,
                 onClick = { editingArea = true },
-            )
-            CardDivider()
-            SettingRow(
-                ImageVector.vectorResource(DesignR.drawable.ic_wifi),
-                "Wi-Fi 与网络",
-                external = true,
-                onClick = actions::openWifiSettings,
-            )
-            CardDivider()
-            SettingRow(
-                Icons.Outlined.Info,
-                "使用说明",
-                onClick = { infoDialog = InfoDialog("使用说明", model.usage) },
             )
         }
 
@@ -290,7 +262,7 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         }
 
         Text(
-            "CarWithin · ${model.title}",
+            "CarWithin",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),

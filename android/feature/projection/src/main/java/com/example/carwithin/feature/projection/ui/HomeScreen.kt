@@ -308,13 +308,13 @@ private fun VehicleCard(ui: ProjectionUiState) {
                 )
             }
             Box(
-                Modifier.fillMaxWidth().height(196.dp).clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceVariant),
+                Modifier.fillMaxWidth().height(196.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Image(
                     painterResource(FeatureR.drawable.kymco_racing_h150),
                     contentDescription = "${ui.vehicleDisplayName} 车型图",
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
