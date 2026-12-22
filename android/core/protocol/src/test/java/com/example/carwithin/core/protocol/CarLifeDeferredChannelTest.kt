@@ -1,4 +1,4 @@
-package com.example.carwithin
+package com.example.carwithin.core.protocol
 
 import com.example.carwithin.vendor.carlife.CarLifeLink
 import org.junit.After
@@ -41,7 +41,10 @@ class CarLifeDeferredChannelTest {
     private val states = Collections.synchronizedList(mutableListOf<String>())
 
     private fun listen(port: Int): ServerSocket =
-        ServerSocket(port, 8, InetAddress.getByName("127.0.0.1")).also { servers += it }
+        ServerSocket().apply {
+            reuseAddress = true
+            bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 8)
+        }.also { servers += it }
 
     /** 接受连接并统计 HU 版本协商帧（CMD 短头：2 字节长度 + 2 字节保留 + 4 字节消息号）。 */
     private fun acceptAndCount(server: ServerSocket) {

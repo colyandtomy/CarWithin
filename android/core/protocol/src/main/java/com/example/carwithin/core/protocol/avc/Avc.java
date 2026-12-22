@@ -1,4 +1,4 @@
-package com.example.carwithin;
+package com.example.carwithin.core.protocol.avc;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -40,7 +40,7 @@ public final class Avc {
         }
         return null;
     }
-    static int startLength(byte[] b,int i) {
+    public static int startLength(byte[] b,int i) {
         if(i+2<b.length && b[i]==0 && b[i+1]==0) {
             if(b[i+2]==1)return 3;
             if(i+3<b.length && b[i+2]==0 && b[i+3]==1)return 4;

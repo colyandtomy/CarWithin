@@ -1,4 +1,6 @@
-package com.example.carwithin;
+package com.example.carwithin.core.protocol.pacing;
+
+import com.example.carwithin.core.model.profile.StreamProfile;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -17,7 +19,7 @@ public class FramePacingTest {
     @Test public void captureFitsOutputWhileCropKeepsOversampling() {
         assertEquals(1280,FramePacing.captureEdge(StreamProfile.kymcoH150()));
         assertEquals(1280,FramePacing.captureEdge(new StreamProfile(848,480,30,1500000,0,
-                StreamProfile.Scale.CROP,StreamProfile.Codec.H264,80,StreamProfile.Transport.NS150GX_TCP)));
+                StreamProfile.Scale.CROP,StreamProfile.Transport.NS150GX_TCP)));
     }
     @Test(expected=IllegalArgumentException.class) public void invalidFpsRejected() {FramePacing.intervalMs(0);}
     @Test public void lateFreshFrameIsNotHeldBehindAnUnnecessaryDuplicate() {

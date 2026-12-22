@@ -1,4 +1,6 @@
-package com.example.carwithin;
+package com.example.carwithin.core.protocol.pacing;
+
+import com.example.carwithin.core.model.profile.StreamProfile;
 
 /** Shared cadence subtracts processing time, without queueing catch-up work. */
 public final class FramePacing {

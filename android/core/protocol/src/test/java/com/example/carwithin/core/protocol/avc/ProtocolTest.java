@@ -1,7 +1,6 @@
-package com.example.carwithin;
+package com.example.carwithin.core.protocol.avc;
 
 import org.junit.Test;
-import java.util.*;
 import static org.junit.Assert.*;
 
 public class ProtocolTest {
@@ -29,14 +28,5 @@ public class ProtocolTest {
         assertNotNull(pps);
         assertEquals(0x68, pps[4]);
         assertNull(Avc.parameterSet(annexB, 6));
-    }
-
-    @Test public void exactIdentityRequired() {
-        Target t = new Target("DIRECT-9c4hTest", "02:00:00:00:00:AB");
-        assertTrue(t.matches("DIRECT-9c4hTest", "02:00:00:00:00:ab"));
-        assertFalse(t.matches("DIRECT-9c4hTest-other", "02:00:00:00:00:ab"));
-        assertFalse(t.matches("DIRECT-9c4hTest", "02:00:00:00:00:ac"));
-        assertTrue(t.matchesOwner("other", "DIRECT-9c4hTest", "02:00:00:00:00:ab"));
-        assertFalse(t.matchesOwner("other", "DIRECT-9c4hTest", "02:00:00:00:00:ac"));
     }
 }
