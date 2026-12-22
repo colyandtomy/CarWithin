@@ -1,5 +1,5 @@
 // Derived from CarNine (c) 2026 xiaolu5hao, Apache-2.0. Modified for CarWithin. See bundled notices.
-package com.example.carwithin.vendor.media;
+package com.example.carwithin.core.media.video;
 
 import android.graphics.Bitmap;
 import android.media.Image;

@@ -1,4 +1,4 @@
-package com.example.carwithin;
+package com.example.carwithin.core.media.video;
 
 import android.graphics.Bitmap;
 import android.opengl.*;

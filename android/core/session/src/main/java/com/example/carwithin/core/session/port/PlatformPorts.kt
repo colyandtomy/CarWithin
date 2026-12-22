@@ -11,6 +11,9 @@ fun interface LogWriter {
 interface Clock {
     fun wallTimeMs(): Long
     fun elapsedMs(): Long
+
+    /** Monotonic nanosecond clock used for frame timing; defaults to millisecond resolution. */
+    fun elapsedNs(): Long = elapsedMs() * 1_000_000L
 }
 
 fun interface Cancellable {

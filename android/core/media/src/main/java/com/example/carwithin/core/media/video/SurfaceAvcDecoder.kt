@@ -1,4 +1,4 @@
-package com.example.carwithin
+package com.example.carwithin.core.media.video
 
 import android.media.MediaCodec
 import android.media.MediaFormat
