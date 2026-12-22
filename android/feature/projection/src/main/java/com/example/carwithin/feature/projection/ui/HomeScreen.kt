@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,10 +47,10 @@ import com.example.carwithin.core.designsystem.R as DesignR
 import com.example.carwithin.feature.projection.R as FeatureR
 import com.example.carwithin.core.designsystem.component.AppTextButton
 import com.example.carwithin.core.designsystem.component.CardDivider
-import com.example.carwithin.core.designsystem.component.CardLabel
 import com.example.carwithin.core.designsystem.component.OutlineButton
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
+import com.example.carwithin.core.designsystem.component.RoundIconButton
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.StatusDot
 import com.example.carwithin.core.designsystem.theme.Error
@@ -123,7 +125,7 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             color = colors.onSurface,
         )
 
-        VehicleCard(ui)
+        VehicleCard(ui, actions::openVehicleName)
 
         SectionCard {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -242,24 +244,21 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
 }
 
 @Composable
-private fun VehicleCard(ui: ProjectionUiState) {
+private fun VehicleCard(ui: ProjectionUiState, onEdit: () -> Unit) {
     SectionCard {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CardLabel("我的座驾")
-                    Text(ui.vehicleDisplayName, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "25 款 · 仪表投屏",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant,
-                    )
-                }
-                Icon(
-                    ImageVector.vectorResource(DesignR.drawable.ic_motor),
-                    contentDescription = null,
-                    tint = Primary,
-                    modifier = Modifier.size(30.dp),
+                Text(
+                    ui.vehicleDisplayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                RoundIconButton(
+                    icon = Icons.Outlined.Edit,
+                    contentDescription = "修改车辆信息",
+                    onClick = onEdit,
                 )
             }
             Box(

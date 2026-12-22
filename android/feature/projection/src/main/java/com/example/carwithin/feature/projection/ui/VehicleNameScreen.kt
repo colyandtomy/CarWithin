@@ -33,8 +33,8 @@ fun VehicleNameScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     val model = ui.model
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         AppTopBar(
-            title = "车辆名称",
-            subtitle = "CarWithin 内显示的车辆名称",
+            title = "车辆信息",
+            subtitle = "修改 CarWithin 内显示的车辆名称",
             onBack = actions::back,
         )
         Column(
