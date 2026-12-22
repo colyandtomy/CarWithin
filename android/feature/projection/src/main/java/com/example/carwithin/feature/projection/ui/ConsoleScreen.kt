@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,14 +38,11 @@ import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.StatusBadge
-import com.example.carwithin.core.designsystem.component.StatusDot
 import com.example.carwithin.core.designsystem.theme.Error
-import com.example.carwithin.core.designsystem.theme.OnSurface
 import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
 import com.example.carwithin.core.designsystem.theme.Outline
 import com.example.carwithin.core.designsystem.theme.PreviewBackground
 import com.example.carwithin.core.designsystem.theme.Primary
-import com.example.carwithin.core.designsystem.theme.PrimaryContainer
 import com.example.carwithin.core.designsystem.theme.SurfaceVariant
 import com.example.carwithin.core.model.host.CarLifeHostId
 import com.example.carwithin.feature.projection.ProjectionActions
@@ -264,26 +260,7 @@ private fun PreviewBox(
             if (showLiveSurface) {
                 AndroidView(modifier = Modifier.fillMaxSize(), factory = { PreviewView(it, actions) })
             }
-            if (hasPicture) {
-                Row(
-                    Modifier.align(Alignment.TopStart).padding(10.dp)
-                        .background(PrimaryContainer, RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatusDot(color = OnSurface, size = 6.dp)
-                    Spacer(Modifier.width(5.dp))
-                    Text("LIVE", style = MaterialTheme.typography.labelMedium, color = OnSurface)
-                }
-                Text(
-                    "实时画面投射中",
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OnSurface,
-                )
-            } else {
+            if (!hasPicture) {
                 Column(
                     Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
