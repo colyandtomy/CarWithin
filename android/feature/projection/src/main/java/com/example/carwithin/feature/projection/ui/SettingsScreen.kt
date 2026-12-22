@@ -43,6 +43,7 @@ import com.example.carwithin.core.designsystem.component.InfoDialog
 import com.example.carwithin.core.designsystem.component.InfoDialogView
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.SettingRow
+import com.example.carwithin.core.designsystem.component.TabTitleBar
 import com.example.carwithin.core.model.profile.ProjectionDefaults
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
@@ -57,13 +58,13 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     var editingName by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf("") }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-            .padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        Text("设置", style = MaterialTheme.typography.titleLarge)
-
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        TabTitleBar("设置")
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
         SettingsGroup("车辆与连接") {
             SettingRow(
                 Icons.Outlined.Edit,
@@ -267,6 +268,7 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
+        }
     }
 
     if (editingArea) {

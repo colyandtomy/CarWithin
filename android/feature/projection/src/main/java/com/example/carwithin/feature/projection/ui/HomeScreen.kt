@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +39,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.carwithin.core.designsystem.R as DesignR
@@ -52,6 +50,7 @@ import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.RoundIconButton
 import com.example.carwithin.core.designsystem.component.SectionCard
+import com.example.carwithin.core.designsystem.component.TabTitleBar
 import com.example.carwithin.core.designsystem.component.StatusDot
 import com.example.carwithin.core.designsystem.theme.Error
 import com.example.carwithin.core.designsystem.theme.OnSurface
@@ -102,30 +101,30 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         return
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-            .padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("CarWithin", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-            Spacer(Modifier.weight(1f))
-            Text(
-                StatusTextMapper.homeDate(now),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(
-            "${StatusTextMapper.greeting(now.hour)}，${ui.userName}",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.onSurface,
-        )
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        TabTitleBar("主页")
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${StatusTextMapper.greeting(now.hour)}，${ui.userName}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                )
+                Text(
+                    StatusTextMapper.homeDate(now),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                )
+            }
 
-        VehicleCard(ui, actions::openVehicleName)
+            VehicleCard(ui, actions::openVehicleName)
 
         SectionCard {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -231,6 +230,7 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     )
                 }
             }
+        }
         }
     }
 

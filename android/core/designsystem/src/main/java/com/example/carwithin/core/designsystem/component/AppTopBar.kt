@@ -50,6 +50,20 @@ fun RoundIconButton(
     }
 }
 
+/** Centered title-only bar shared by the top-level tab screens. */
+@Composable
+fun TabTitleBar(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
 /** Sub-page / onboarding top bar: optional back button, title, subtitle and trailing slot. */
 @Composable
 fun AppTopBar(

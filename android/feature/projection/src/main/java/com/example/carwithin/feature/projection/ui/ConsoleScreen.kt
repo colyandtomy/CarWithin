@@ -37,7 +37,7 @@ import com.example.carwithin.core.designsystem.component.OutlineButton
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.SectionCard
-import com.example.carwithin.core.designsystem.component.StatusBadge
+import com.example.carwithin.core.designsystem.component.TabTitleBar
 import com.example.carwithin.core.designsystem.theme.Error
 import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
 import com.example.carwithin.core.designsystem.theme.Outline
@@ -57,32 +57,13 @@ fun ConsoleScreen(
 ) {
     val state = ui.session
     val colors = MaterialTheme.colorScheme
-    val subtitle = listOf(
-        ui.selectedHost?.title ?: "未检测到组件",
-        ui.savedConnectionName ?: "未配置连接",
-    ).joinToString(" · ")
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-            .padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("控制台", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            StatusBadge(
-                text = if (ui.serviceRunning) "服务运行中" else "服务未启动",
-                active = ui.serviceRunning,
-            )
-        }
-
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        TabTitleBar("控制台")
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
         PreviewBox(ui, actions, showLiveSurface)
 
         SectionCard {
@@ -236,6 +217,7 @@ fun ConsoleScreen(
                     }
                 }
             }
+        }
         }
     }
 }
