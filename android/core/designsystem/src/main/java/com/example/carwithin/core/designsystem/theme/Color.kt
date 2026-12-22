@@ -2,19 +2,19 @@ package com.example.carwithin.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
-
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
-
-/** Accent colors used by settings rows and status icons. */
-val AccentBlue = Color(0xFF317BE6)
-val AccentIndigo = Color(0xFF584CE2)
-val AccentOrange = Color(0xFFB9500D)
-val AccentRed = Color(0xFFBA3650)
-val AccentPurple = Color(0xFF9E33B7)
-val AccentGreen = Color(0xFF357E46)
-val AccentGray = Color(0xFF686870)
+/** Fixed dark red/black/gray palette from the UI design specification. */
+val Background = Color(0xFF121212)
+val Surface = Color(0xFF1E1E1E)
+val SurfaceVariant = Color(0xFF2A2A2A)
+val Outline = Color(0xFF3A3A3A)
+val Primary = Color(0xFFFF5252)
+val PrimaryContainer = Color(0xFFC62828)
+val OnSurface = Color(0xFFFFFFFF)
+val OnSurfaceVariant = Color(0xFFB3B3B3)
+val Error = Color(0xFFFF8A80)
+val Disabled = Color(0xFF6B6B6B)
+val LogBackground = Color(0xFF0E0E0E)
+val PreviewBackground = Color(0xFF0F0F0F)
+val ToastBackground = Color(0xFFECECEC)
+val ToastText = Color(0xFF1A1A1A)
+val TimestampText = Color(0xFF6B6B6B)

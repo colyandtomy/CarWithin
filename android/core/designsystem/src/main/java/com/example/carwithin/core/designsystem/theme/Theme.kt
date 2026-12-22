@@ -1,45 +1,55 @@
 package com.example.carwithin.core.designsystem.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF286FD0),
-    onPrimary = Color.White,
-    tertiary = Color(0xFF238293),
-    primaryContainer = Color(0xFFE6F0FC),
-    onPrimaryContainer = Color(0xFF134577),
-    background = Color(0xFFF0F0F5),
-    surface = Color.White,
-    surfaceVariant = Color(0xFFF0F3F8),
-    onSurface = Color(0xFF18181B),
-    onSurfaceVariant = Color(0xFF616168),
-    outlineVariant = Color(0xFFE2E2E8),
+private val AppColorScheme = darkColorScheme(
+    primary = Primary,
+    onPrimary = OnSurface,
+    primaryContainer = PrimaryContainer,
+    onPrimaryContainer = OnSurface,
+    secondary = Primary,
+    onSecondary = OnSurface,
+    secondaryContainer = SurfaceVariant,
+    onSecondaryContainer = OnSurface,
+    tertiary = Primary,
+    onTertiary = OnSurface,
+    background = Background,
+    onBackground = OnSurface,
+    surface = Surface,
+    onSurface = OnSurface,
+    surfaceVariant = SurfaceVariant,
+    onSurfaceVariant = OnSurfaceVariant,
+    surfaceContainerLowest = Background,
+    surfaceContainerLow = Surface,
+    surfaceContainer = Surface,
+    surfaceContainerHigh = SurfaceVariant,
+    surfaceContainerHighest = SurfaceVariant,
+    outline = Outline,
+    outlineVariant = Outline,
+    error = Error,
+    onError = ToastText,
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFF8EC5FF),
-    onPrimary = Color(0xFF052F60),
-    tertiary = Color(0xFF79D4DD),
-    primaryContainer = Color(0xFF163453),
-    onPrimaryContainer = Color(0xFFD3E8FF),
-    background = Color(0xFF101218),
-    surface = Color(0xFF1B1E27),
-    surfaceVariant = Color(0xFF262B36),
-    onSurface = Color(0xFFF1F3FA),
-    onSurfaceVariant = Color(0xFFBAC2D4),
-    outlineVariant = Color(0xFF303745),
+val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
 fun CarWithinTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        colorScheme = AppColorScheme,
         typography = Typography,
+        shapes = AppShapes,
         content = content,
     )
 }
