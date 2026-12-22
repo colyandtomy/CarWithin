@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.carwithin.core.designsystem.R as DesignR
@@ -108,7 +109,7 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     "${StatusTextMapper.greeting(now.hour)}，${ui.userName}",
                     style = MaterialTheme.typography.titleMedium,
@@ -118,9 +119,10 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     StatusTextMapper.homeDate(now),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp, bottom = 2.dp),
                 )
             }
 
