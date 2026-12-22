@@ -231,13 +231,14 @@ class ProjectionEngine(
         inputController.touch(action, x, y)
 
     /** Stops active sessions and releases the peer transport. Queued messages are drained first. */
-    fun shutdown() {
+    fun shutdown(onStopped: () -> Unit = {}) {
         if (shutdownStarted) return
         shutdownStarted = true
         messages.trySend(EngineMessage.Callback {
             stopOutput()
             inputController.stop()
             linkCoordinator.close()
+            onStopped()
         })
         messages.close()
     }

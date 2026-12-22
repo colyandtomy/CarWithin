@@ -6,7 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.SystemClock
-import com.example.carwithin.vendor.media.H264Decoder
+import com.example.carwithin.core.media.video.H264Decoder
 import org.junit.Assert.*
 import org.junit.Test
 
