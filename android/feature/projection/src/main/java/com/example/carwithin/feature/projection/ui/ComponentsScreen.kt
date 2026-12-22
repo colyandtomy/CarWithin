@@ -27,8 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.carwithin.core.designsystem.R as DesignR
-import com.example.carwithin.core.designsystem.component.AppTextButton
-import com.example.carwithin.core.designsystem.component.AppTopBar
 import com.example.carwithin.core.designsystem.component.CardDivider
 import com.example.carwithin.core.designsystem.component.CheckMarkBadge
 import com.example.carwithin.core.designsystem.component.GroupLabel
@@ -36,6 +34,7 @@ import com.example.carwithin.core.designsystem.component.MutedTag
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.StatusBadge
+import com.example.carwithin.core.designsystem.component.TabTitleBar
 import com.example.carwithin.core.designsystem.theme.Error
 import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
 import com.example.carwithin.core.designsystem.theme.Primary
@@ -57,11 +56,7 @@ fun ComponentsScreen(
     val fallback = CarLifeHostCatalog.BAIDU_CARLIFE
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        AppTopBar(
-            title = "组件检查",
-            subtitle = if (management) "车联组件" else "检查本机可用的系统级车联组件",
-            onBack = actions::back,
-        )
+        TabTitleBar("组件检查")
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp).navigationBarsPadding(),
@@ -139,11 +134,6 @@ fun ComponentsScreen(
                 PrimaryButton(
                     text = "完成",
                     onClick = actions::finishOnboarding,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                AppTextButton(
-                    text = "跳过引导",
-                    onClick = actions::skipOnboarding,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
