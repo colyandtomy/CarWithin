@@ -41,3 +41,10 @@ interface ForegroundSession {
     fun ensureRunning()
     fun releaseIfIdle()
 }
+
+/** Device/build facts needed by the engine without importing android.os.Build. */
+interface DeviceInfo {
+    val sdkInt: Int
+    val manufacturer: String
+    fun isIgnoringBatteryOptimizations(): Boolean
+}

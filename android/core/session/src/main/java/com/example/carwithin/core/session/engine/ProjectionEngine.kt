@@ -1,0 +1,638 @@
+package com.example.carwithin.core.session.engine
+
+import com.example.carwithin.core.model.error.ProjectionError
+import com.example.carwithin.core.model.host.CarLifeHostCatalog
+import com.example.carwithin.core.model.instrument.InstrumentCatalog
+import com.example.carwithin.core.model.instrument.InstrumentSpec
+import com.example.carwithin.core.model.profile.CanvasPolicy
+import com.example.carwithin.core.model.profile.MediaSize
+import com.example.carwithin.core.model.profile.ProjectionDefaults
+import com.example.carwithin.core.protocol.port.CarLifeProtocolFactory
+import com.example.carwithin.core.protocol.route.InstrumentRoute
+import com.example.carwithin.core.session.input.CarLifeInputController
+import com.example.carwithin.core.session.input.CarLifeInputSession
+import com.example.carwithin.core.session.input.CarLifeState
+import com.example.carwithin.core.session.link.LinkCoordinator
+import com.example.carwithin.core.session.output.OutputEvent
+import com.example.carwithin.core.session.output.OutputHandle
+import com.example.carwithin.core.session.output.OutputSessionFactory
+import com.example.carwithin.core.session.output.OutputSource
+import com.example.carwithin.core.session.output.OutputState
+import com.example.carwithin.core.session.port.CarLifeMediaFactory
+import com.example.carwithin.core.session.port.Clock
+import com.example.carwithin.core.session.port.DeviceInfo
+import com.example.carwithin.core.session.port.ForegroundSession
+import com.example.carwithin.core.session.port.FrameSource
+import com.example.carwithin.core.session.port.HostPreferences
+import com.example.carwithin.core.session.port.HotspotDetector
+import com.example.carwithin.core.session.port.LogWriter
+import com.example.carwithin.core.session.port.NavigationSettings
+import com.example.carwithin.core.session.port.PeerTransport
+import com.example.carwithin.core.session.port.PermissionStatus
+import com.example.carwithin.core.session.port.ProjectionSettings
+import com.example.carwithin.core.session.port.Scheduler
+import com.example.carwithin.core.session.port.ScreenMetrics
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executor
+
+data class EngineDeps(
+    val settings: ProjectionSettings,
+    val navigationSettings: NavigationSettings,
+    val hostPreferences: HostPreferences,
+    val peerTransport: PeerTransport,
+    val hotspotDetector: HotspotDetector,
+    val protocolFactory: CarLifeProtocolFactory,
+    val mediaFactory: CarLifeMediaFactory,
+    val outputSessionFactory: OutputSessionFactory,
+    val testPatternSourceFactory: () -> FrameSource,
+    val screenMetrics: ScreenMetrics,
+    val permissions: PermissionStatus,
+    val foreground: ForegroundSession,
+    val clock: Clock,
+    val scheduler: Scheduler,
+    val logWriter: LogWriter,
+    val deviceInfo: DeviceInfo,
+    val protocolExecutor: Executor,
+    val engineDispatcher: CoroutineDispatcher,
+    val spec: InstrumentSpec = InstrumentCatalog.default,
+    val previewLog: (String) -> Unit = {},
+)
+
+/**
+ * Single-writer actor that owns all projection state. Every external input (UI actions, protocol
+ * callbacks, transport callbacks, output callbacks, timers) is posted to one serial channel, so
+ * controllers never need locks; late callbacks are rejected by session/output tokens.
+ */
+class ProjectionEngine(
+    private val deps: EngineDeps,
+    scope: CoroutineScope,
+) : ProjectionClient {
+    private sealed interface EngineMessage {
+        data class Action(val action: ProjectionAction) : EngineMessage
+        data class Callback(val block: () -> Unit) : EngineMessage
+    }
+
+    private val spec: InstrumentSpec = deps.spec
+    private val phone = deps.screenMetrics.size()
+    private val initialMode = deps.settings.resolutionMode()
+    private val resolved = CanvasPolicy.resolve(initialMode, spec, phone)
+    private val initialSettings = SettingsSnapshot(
+        fps = deps.settings.fps(),
+        resolutionMode = initialMode,
+        showAllP2pDevices = deps.settings.showAllP2pDevices(),
+        vehicleLabel = deps.settings.vehicleLabel(),
+        fullAmap = currentFullAmap(),
+        displayArea = deps.settings.displayArea(spec),
+        preferredHostName = deps.hostPreferences.preferredHostName(),
+    )
+    private val messages = Channel<EngineMessage>(Channel.UNLIMITED)
+    private val _state = MutableStateFlow(
+        ProjectionState(
+            spec = spec,
+            settings = initialSettings,
+            canvas = CanvasSnapshot(
+                resolvedWidth = resolved.first,
+                resolvedHeight = resolved.second,
+            ),
+            phoneSize = phone,
+        )
+    )
+    private val _effects = MutableSharedFlow<ProjectionEffect>(extraBufferCapacity = 32)
+    private val stampFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT)
+
+    override val state: StateFlow<ProjectionState> = _state.asStateFlow()
+    override val effects: SharedFlow<ProjectionEffect> = _effects.asSharedFlow()
+
+    private var autoOutput = false
+    private var activeOutputHandle: OutputHandle? = null
+    private var activeOutputToken = 0L
+    private var activeOutputSource: OutputSource? = null
+    private var activeOutputMedia: MediaSize? = null
+    private var nextOutputToken = 0L
+    private var shutdownStarted = false
+
+    private val linkCoordinator: LinkCoordinator = LinkCoordinator(
+        spec = spec,
+        settings = deps.settings,
+        hotspotDetector = deps.hotspotDetector,
+        transport = deps.peerTransport,
+        post = ::post,
+        autoOutput = { autoOutput },
+        showAll = { _state.value.settings.showAllP2pDevices },
+        listener = object : LinkCoordinator.Listener {
+            override fun log(message: String) = record(message)
+            override fun stateChanged() = publish { it }
+            override fun p2pRouteChanged(previous: InstrumentRoute?, next: InstrumentRoute?) {
+                if (previous != next) stopOutput()
+                val nextOutputText = if (next == null && autoOutput) "等待连接仪表" else null
+                publish { current ->
+                    current.copy(
+                        testFinished = false,
+                        outputText = nextOutputText ?: current.outputText,
+                    )
+                }
+                if (next != null && autoOutput) startOutput(false)
+            }
+
+            override fun hotspotConnected() {
+                if (autoOutput) startOutput(false)
+            }
+
+            override fun stopOutput() = this@ProjectionEngine.stopOutput()
+        },
+    )
+
+    private val inputController: CarLifeInputController = CarLifeInputController(
+        spec = spec,
+        clock = deps.clock,
+        scheduler = deps.scheduler,
+        protocolFactory = deps.protocolFactory,
+        mediaFactory = deps.mediaFactory,
+        protocolExecutor = deps.protocolExecutor,
+        post = ::post,
+        previewLog = deps.previewLog,
+        host = object : CarLifeInputController.Host {
+            override fun fps(): Int = _state.value.settings.fps
+            override fun resolutionMode() = _state.value.settings.resolutionMode
+            override fun displayArea() = deps.settings.displayArea(spec)
+            override fun fullAmapEnabled(): Boolean = currentFullAmap()
+            override fun phoneSize() = deps.screenMetrics.size()
+            override fun canvasWidth(): Int = _state.value.canvas.width
+            override fun canvasHeight(): Int = _state.value.canvas.height
+            override fun isConnected(): Boolean = _state.value.connected
+            override fun isConnecting(): Boolean = _state.value.connecting
+            override fun autoOutput(): Boolean = this@ProjectionEngine.autoOutput
+            override fun hasActiveOutput(): Boolean = activeOutputHandle != null
+            override fun isTestPattern(): Boolean = _state.value.testPattern
+            override fun record(message: String) = this@ProjectionEngine.record(message)
+            override fun showToast(message: String) = emit(ProjectionEffect.ShowToast(message))
+            override fun pictureReadyChanged(ready: Boolean) =
+                publish { it.copy(pictureReady = ready) }
+
+            override fun sourceTextChanged(message: String) =
+                publish { it.copy(sourceText = message) }
+
+            override fun canvasChanged(width: Int, height: Int) =
+                publish { it.copy(canvas = it.canvas.copy(width = width, height = height)) }
+
+            override fun inputStateChanged(state: CarLifeState) {
+                publish { current ->
+                    val starting = state is CarLifeState.Starting
+                    current.copy(
+                        input = state,
+                        testFinished = if (starting) false else current.testFinished,
+                        fullAmapPending = if (starting) false else current.fullAmapPending,
+                    )
+                }
+            }
+
+            override fun inputFinished(
+                session: CarLifeInputSession,
+                message: String,
+                error: ProjectionError?,
+            ) = handleInputFinished(session, message, error)
+
+            override fun instrumentDecoderError(session: CarLifeInputSession, message: String) {
+                if (inputController.current !== session) return
+                stopOutput("仪表转码失败 · $message")
+                record(message)
+            }
+        },
+    )
+
+    private val job: Job = scope.launch(deps.engineDispatcher) {
+        for (message in messages) {
+            when (message) {
+                is EngineMessage.Action -> handleAction(message.action)
+                is EngineMessage.Callback -> message.block()
+            }
+        }
+    }
+
+    override fun dispatch(action: ProjectionAction) {
+        if (shutdownStarted) return
+        messages.trySend(EngineMessage.Action(action))
+    }
+
+    override fun touch(action: Int, x: Float, y: Float): Boolean =
+        inputController.touch(action, x, y)
+
+    /** Stops active sessions and releases the peer transport. Queued messages are drained first. */
+    fun shutdown() {
+        if (shutdownStarted) return
+        shutdownStarted = true
+        messages.trySend(EngineMessage.Callback {
+            stopOutput()
+            inputController.stop()
+            linkCoordinator.close()
+        })
+        messages.close()
+    }
+
+    private fun post(block: () -> Unit) {
+        messages.trySend(EngineMessage.Callback(block))
+    }
+
+    private fun emit(effect: ProjectionEffect) {
+        _effects.tryEmit(effect)
+    }
+
+    private fun publish(transform: (ProjectionState) -> ProjectionState) {
+        val current = _state.value
+        val transformed = transform(current)
+        val withLink = transformed.copy(
+            link = linkCoordinator.snapshot(transformed.settings.showAllP2pDevices),
+            phase = phaseOf(transformed),
+        )
+        _state.value = withLink
+    }
+
+    private fun phaseOf(state: ProjectionState): SessionPhase = when {
+        state.output is OutputState.Starting || state.output is OutputState.Negotiating ->
+            SessionPhase.STARTING
+        state.output is OutputState.Streaming -> SessionPhase.OUTPUT_ACTIVE
+        state.input is CarLifeState.Starting || state.input is CarLifeState.Connecting ||
+            state.link.isConnecting -> SessionPhase.STARTING
+        state.input is CarLifeState.Negotiated || state.input is CarLifeState.Streaming ->
+            SessionPhase.CARLIFE_ACTIVE
+        state.input is CarLifeState.Failed || state.output is OutputState.Failed ||
+            state.lastError != null -> SessionPhase.FAILED
+        else -> SessionPhase.IDLE
+    }
+
+    private fun currentFullAmap(): Boolean =
+        deps.deviceInfo.sdkInt >= 29 && deps.navigationSettings.fullAmap()
+
+    private fun record(message: String) {
+        if (message.isBlank()) return
+        val now = deps.clock.wallTimeMs()
+        val line = "${stampFormat.format(Date(now))} $message"
+        publish { it.copy(logs = (listOf(LogEntry(now, line)) + it.logs).take(200)) }
+        runCatching { deps.logWriter.write(line) }
+    }
+
+    private fun handleAction(action: ProjectionAction) {
+        when (action) {
+            is ProjectionAction.StartCarLife -> startCarLife(action)
+            ProjectionAction.StopCarLife -> inputController.stop()
+            ProjectionAction.StartTestPattern -> startOutput(true)
+            ProjectionAction.StopTestPattern -> {
+                if (!_state.value.testPattern) return
+                stopOutput("测试已停止")
+                publish { it.copy(testFinished = true) }
+            }
+            ProjectionAction.PauseOutput -> {
+                autoOutput = false
+                stopOutput()
+            }
+            is ProjectionAction.ResumeOutput -> {
+                if (inputController.current == null || linkCoordinator.route == null ||
+                    activeOutputHandle != null
+                ) return
+                autoOutput = true
+                prepareInstrument(action.canReconnect)
+            }
+            ProjectionAction.ScanPeers -> requestScan()
+            is ProjectionAction.InspectConnections -> requestInspect(action)
+            is ProjectionAction.ConnectPeer -> linkCoordinator.connect(action.device)
+            is ProjectionAction.ReusePeer -> linkCoordinator.reusePeer(action.target)
+            is ProjectionAction.ConnectHotspot ->
+                linkCoordinator.connectInstrumentAp(action.expected, action.gateway)
+            ProjectionAction.DisconnectInstrument -> disconnectInstrument()
+            is ProjectionAction.SetShowAllP2pDevices -> {
+                deps.settings.setShowAllP2pDevices(action.enabled)
+                publish { it.copy(settings = it.settings.copy(showAllP2pDevices = action.enabled)) }
+            }
+            is ProjectionAction.SetFps -> {
+                if (inputController.current != null || activeOutputHandle != null ||
+                    action.fps !in ProjectionDefaults.FRAME_RATES
+                ) return
+                deps.settings.setFps(action.fps)
+                publish { it.copy(settings = it.settings.copy(fps = action.fps)) }
+            }
+            is ProjectionAction.SetResolutionMode -> {
+                if (inputController.current != null || activeOutputHandle != null) return
+                val currentPhone = deps.screenMetrics.size()
+                val size = CanvasPolicy.resolve(action.mode, spec, currentPhone)
+                deps.settings.setResolutionMode(action.mode)
+                publish {
+                    it.copy(
+                        settings = it.settings.copy(resolutionMode = action.mode),
+                        canvas = it.canvas.copy(
+                            resolvedWidth = size.first,
+                            resolvedHeight = size.second,
+                        ),
+                        phoneSize = currentPhone,
+                    )
+                }
+            }
+            is ProjectionAction.ApplyDisplayArea -> {
+                if (activeOutputHandle != null) return
+                val bounded = action.area.bounded(spec.profile.width(), spec.profile.height())
+                deps.settings.setDisplayArea(spec, bounded)
+                publish { it.copy(settings = it.settings.copy(displayArea = bounded)) }
+            }
+            is ProjectionAction.SetVehicleLabel -> {
+                val label = action.label.trim().take(40)
+                deps.settings.setVehicleLabel(label)
+                publish { it.copy(settings = it.settings.copy(vehicleLabel = label)) }
+            }
+            is ProjectionAction.SetHostPreference -> {
+                val name = action.host?.id?.name
+                deps.hostPreferences.setPreferredHostName(name)
+                publish { it.copy(settings = it.settings.copy(preferredHostName = name)) }
+            }
+            is ProjectionAction.SetFullAmapEnabled -> {
+                deps.navigationSettings.setFullAmap(action.enabled)
+                val effective = deps.deviceInfo.sdkInt >= 29 && action.enabled
+                publish { current ->
+                    current.copy(
+                        settings = current.settings.copy(fullAmap = effective),
+                        fullAmapPending = if (action.enabled) current.fullAmapPending else false,
+                    )
+                }
+            }
+            is ProjectionAction.SetFullAmapPending -> {
+                publish { it.copy(fullAmapPending = action.pending && it.carLifeRunning) }
+            }
+            is ProjectionAction.SetPreviewSurface -> inputController.setPreviewSurface(action.surface)
+            is ProjectionAction.Touch -> {
+                inputController.touch(action.action, action.x, action.y)
+            }
+            is ProjectionAction.WifiPermissionResult -> handleWifiPermissionResult(action)
+            is ProjectionAction.LocationPermissionResult -> {
+                if (action.granted && spec.usesNamedAp) linkCoordinator.inspectConnections()
+            }
+            ProjectionAction.MarkFullscreenHintSeen -> deps.navigationSettings.markFullscreenDrawerHintSeen()
+            is ProjectionAction.RecordLog -> record(action.message)
+            ProjectionAction.StopAll -> {
+                stopOutput()
+                inputController.stop()
+            }
+        }
+    }
+
+    private fun startCarLife(action: ProjectionAction.StartCarLife) {
+        if (inputController.current != null) return
+        if (_state.value.testPattern) stopOutput()
+        deps.foreground.ensureRunning()
+        autoOutput = action.withInstrument
+        inputController.resetForStart()
+        publish { it.copy(lastError = null) }
+        val retryStarterRestart = action.host == CarLifeHostCatalog.BAIDU_CARLIFE &&
+            deps.deviceInfo.manufacturer.equals("samsung", ignoreCase = true)
+        inputController.start(action.host, retryStarterRestart)
+        if (action.withInstrument) prepareInstrument(action.canReconnect)
+        if (action.withInstrument) {
+            val fullAmap = currentFullAmap()
+            publish { it.copy(fullAmapPending = fullAmap && it.carLifeRunning) }
+            if (fullAmap && !deps.deviceInfo.isIgnoringBatteryOptimizations()) {
+                record("省电策略未设为无限制，锁屏后 CarLife 会断流")
+            }
+            if (action.host == CarLifeHostCatalog.XIAOMI && fullAmap) emit(ProjectionEffect.WarmUpAmap)
+            if (action.host == null) {
+                record("请手动打开系统车联组件或独立百度 CarLife+")
+            } else {
+                emit(ProjectionEffect.LaunchCarLifeHost(action.host))
+            }
+        }
+    }
+
+    private fun requestScan() {
+        if (!spec.supportsPeer || linkCoordinator.route != null || _state.value.connecting) return
+        if (!deps.permissions.hasWifiPermission()) {
+            emit(ProjectionEffect.RequestWifiPermission(checkOnly = false))
+            return
+        }
+        publish { if (it.wifiPermissionDenied) it.copy(wifiPermissionDenied = false) else it }
+        linkCoordinator.scan()
+    }
+
+    private fun requestInspect(action: ProjectionAction.InspectConnections) {
+        if (!spec.supportsPeer || linkCoordinator.route != null || _state.value.connecting) return
+        if (action.requestPermission && !deps.permissions.hasWifiPermission()) {
+            emit(ProjectionEffect.RequestWifiPermission(checkOnly = true))
+            return
+        }
+        if (action.requestPermission) {
+            publish { if (it.wifiPermissionDenied) it.copy(wifiPermissionDenied = false) else it }
+        }
+        linkCoordinator.inspectConnections(action.tryRememberedAp)
+    }
+
+    private fun handleWifiPermissionResult(action: ProjectionAction.WifiPermissionResult) {
+        if (action.granted) {
+            publish { it.copy(wifiPermissionDenied = false) }
+            if (action.checkOnly) {
+                linkCoordinator.inspectConnections()
+            } else {
+                if (!spec.supportsPeer || linkCoordinator.route != null || _state.value.connecting) return
+                linkCoordinator.scan()
+            }
+        } else {
+            record("请授予附近 Wi-Fi 设备或精确位置权限，然后重新扫描")
+            publish { it.copy(wifiPermissionDenied = true) }
+        }
+    }
+
+    private fun disconnectInstrument() {
+        publish { it.copy(testFinished = false, outputFailure = null) }
+        linkCoordinator.disconnect()
+    }
+
+    private fun prepareInstrument(canReconnect: Boolean) {
+        if (linkCoordinator.route != null) {
+            startOutput(false)
+            return
+        }
+        val showAll = _state.value.settings.showAllP2pDevices
+        val target = deps.settings.targetFor(spec)?.takeIf { spec.matchesP2p(it.name(), showAll) }
+        val message = when {
+            _state.value.connecting -> "等待连接仪表"
+            target == null -> "请到连接设置选择仪表 · ${spec.connectionMethod}"
+            !canReconnect -> "请在当前输出中授权并连接仪表"
+            else -> "正在重连上次的仪表"
+        }
+        publish { it.copy(outputText = message) }
+        record("CarLife 自动输出 · $message")
+        if (linkCoordinator.route == null && !_state.value.connecting && spec.supportsPeer) {
+            linkCoordinator.inspectConnections(tryRememberedAp = true) {
+                if (autoOutput && target != null && canReconnect) {
+                    linkCoordinator.automaticConnect(target)
+                }
+            }
+        }
+    }
+
+    private fun startOutput(testPattern: Boolean) {
+        val route = linkCoordinator.route ?: return
+        if (linkCoordinator.apRoute) {
+            val selected = linkCoordinator.selectedAp
+            if (selected == null || selected != deps.hotspotDetector.current(spec)) {
+                disconnectInstrument()
+                linkCoordinator.setConnectionMessage("热点已变化，请重新确认仪表网络")
+                return
+            }
+        }
+        if ((!testPattern && inputController.current == null) || activeOutputHandle != null) return
+        val profile = spec.profile
+        val displayArea = deps.settings.displayArea(spec)
+        val source = if (testPattern) OutputSource.TEST_PATTERN else OutputSource.CARLIFE
+        val frameSource = if (testPattern) deps.testPatternSourceFactory()
+        else inputController.frameSource(profile, displayArea) ?: return
+        deps.foreground.ensureRunning()
+        val token = ++nextOutputToken
+        activeOutputToken = token
+        activeOutputSource = source
+        activeOutputMedia = null
+        publish {
+            it.copy(
+                output = OutputState.Starting(source, route),
+                outputText = if (testPattern) "正在发送动态测试图" else "等待 CarLife 画面",
+                outputStartedMs = deps.clock.elapsedMs(),
+                lastReplyMs = 0,
+                testFinished = false,
+                outputFailure = null,
+                lastError = null,
+            )
+        }
+        if (!testPattern) inputController.setInstrumentEnabled(true)
+        activeOutputHandle = deps.outputSessionFactory.start(
+            token = token,
+            route = route,
+            profile = profile,
+            source = frameSource,
+            onEvent = { event -> post { handleOutputEvent(token, event) } },
+        )
+    }
+
+    private fun handleOutputEvent(token: Long, event: OutputEvent) {
+        if (token != activeOutputToken) return
+        when (event) {
+            is OutputEvent.Geometry -> {
+                val source = activeOutputSource ?: return
+                val media = MediaSize(event.width, event.height)
+                activeOutputMedia = media
+                publish { current ->
+                    val next = if (current.output is OutputState.Streaming) {
+                        (current.output as OutputState.Streaming).copy(media = media)
+                    } else {
+                        OutputState.Negotiating(source, media)
+                    }
+                    current.copy(output = next)
+                }
+                if (source == OutputSource.CARLIFE && !currentFullAmap() &&
+                    (event.width != spec.profile.width() || event.height != spec.profile.height())
+                ) {
+                    val area = deps.settings.displayArea(spec)
+                    inputController.scheduleCanvas(
+                        CanvasPolicy.instrumentCanvas(spec.profile, area, event.width, event.height)
+                    )
+                }
+            }
+            is OutputEvent.Status -> publish { current ->
+                val next = if (event.text.startsWith("发送中") && activeOutputMedia != null) {
+                    val media = activeOutputMedia!!
+                    val out = current.output
+                    when (out) {
+                        is OutputState.Starting -> OutputState.Streaming(
+                            activeOutputSource ?: out.source,
+                            current.canvas.width to current.canvas.height,
+                            media,
+                        )
+                        is OutputState.Negotiating -> OutputState.Streaming(
+                            activeOutputSource ?: out.source,
+                            current.canvas.width to current.canvas.height,
+                            media,
+                        )
+                        is OutputState.Streaming -> out.copy(media = media)
+                        else -> out
+                    }
+                } else current.output
+                current.copy(outputText = event.text, output = next)
+            }
+            is OutputEvent.Log -> record(event.message)
+            is OutputEvent.Acknowledged -> publish { it.copy(lastReplyMs = event.elapsedMs) }
+            is OutputEvent.TransportLost -> stopOutput(event.reason)
+            is OutputEvent.Finished -> {
+                stopOutput(event.message)
+                val error = ProjectionError.Output(event.message)
+                publish {
+                    it.copy(
+                        outputFailure = event.message,
+                        output = OutputState.Failed(error, event.message),
+                        lastError = error,
+                    )
+                }
+            }
+            is OutputEvent.Stats -> publish { it.copy(stats = event.report) }
+        }
+    }
+
+    private fun stopOutput(message: String = "投屏已停止") {
+        val handle = activeOutputHandle ?: return
+        activeOutputHandle = null
+        val source = activeOutputSource
+        activeOutputToken = 0L
+        activeOutputSource = null
+        activeOutputMedia = null
+        inputController.cancelCanvasResize()
+        handle.stop()
+        inputController.setInstrumentEnabled(false)
+        publish { current ->
+            current.copy(
+                output = OutputState.Stopped(source ?: OutputSource.CARLIFE, message),
+                outputText = message,
+                outputStartedMs = 0,
+                lastReplyMs = 0,
+            )
+        }
+        releaseForegroundIfIdle()
+    }
+
+    private fun handleInputFinished(
+        session: CarLifeInputSession,
+        message: String,
+        error: ProjectionError?,
+    ) {
+        autoOutput = false
+        linkCoordinator.invalidateInspection()
+        if (_state.value.connecting) disconnectInstrument()
+        val testPattern = _state.value.testPattern
+        if (!testPattern) {
+            stopOutput()
+            publish { it.copy(outputText = "投屏已停止", outputFailure = null) }
+        }
+        session.close()
+        publish { current ->
+            current.copy(
+                input = if (error != null) CarLifeState.Failed(error) else CarLifeState.Idle,
+                pictureReady = false,
+                fullAmapPending = false,
+                sourceText = message,
+                lastError = error,
+            )
+        }
+        record(message)
+        releaseForegroundIfIdle()
+    }
+
+    private fun releaseForegroundIfIdle() {
+        if (inputController.current == null && activeOutputHandle == null) {
+            deps.foreground.releaseIfIdle()
+        }
+    }
+}

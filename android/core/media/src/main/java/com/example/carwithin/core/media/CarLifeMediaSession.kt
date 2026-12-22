@@ -9,8 +9,12 @@ import com.example.carwithin.core.media.audio.CarLifeAudioRouting
 import com.example.carwithin.core.media.video.FrameBuffer
 import com.example.carwithin.core.media.video.VideoFanout
 import com.example.carwithin.core.model.host.HostSpec
+import com.example.carwithin.core.model.profile.OutputDisplayArea
 import com.example.carwithin.core.model.profile.StreamProfile
+import com.example.carwithin.core.media.video.PreviewFrameSource
+import com.example.carwithin.core.session.port.CarLifeMediaListener
 import com.example.carwithin.core.session.port.CarLifeMediaPort
+import com.example.carwithin.core.session.port.FrameSource
 import com.example.carwithin.core.session.port.VideoFeedResult
 
 /**
@@ -23,11 +27,8 @@ class CarLifeMediaSession(
     audioManager: AudioManager?,
     physicalOutput: (() -> AudioDeviceInfo?)?,
     private val profile: StreamProfile?,
-    private val listener: Listener,
+    private val listener: CarLifeMediaListener,
 ) : CarLifeMediaPort {
-    interface Listener {
-        fun onInstrumentDecoderError(message: String)
-    }
 
     val frames = FrameBuffer()
     private val audio = CarLifeAudioRouting(host, audioManager, callbackHandler, physicalOutput)
@@ -46,6 +47,9 @@ class CarLifeMediaSession(
     val needsKeyFrame: Boolean get() = video.needsKeyFrame
 
     override fun attachPreview(surface: Surface?) = video.attachPreview(surface)
+
+    override fun frameSource(profile: StreamProfile, displayArea: OutputDisplayArea): FrameSource =
+        PreviewFrameSource(frames, profile, displayArea)
 
     override fun onVideoInit(width: Int, height: Int, fps: Int) = Unit
 

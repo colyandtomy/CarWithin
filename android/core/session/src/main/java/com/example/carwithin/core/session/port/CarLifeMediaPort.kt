@@ -1,6 +1,9 @@
 package com.example.carwithin.core.session.port
 
 import android.view.Surface
+import com.example.carwithin.core.model.host.HostSpec
+import com.example.carwithin.core.model.profile.OutputDisplayArea
+import com.example.carwithin.core.model.profile.StreamProfile
 
 /** Result of fanning a decoded CarLife video frame to preview, instrument decoder and stats. */
 data class VideoFeedResult(
@@ -17,9 +20,14 @@ data class VideoFeedResult(
     val needsKeyFrame: Boolean = false,
 )
 
+interface CarLifeMediaListener {
+    fun onInstrumentDecoderError(message: String)
+}
+
 /** Media-side input session: preview decoding, instrument transcoding and audio playback/routing. */
 interface CarLifeMediaPort : AutoCloseable {
     fun attachPreview(surface: Surface?)
+    fun frameSource(profile: StreamProfile, displayArea: OutputDisplayArea): FrameSource
     fun onVideoInit(width: Int, height: Int, fps: Int)
     fun feedVideo(bytes: ByteArray, ptsUs: Long, width: Int, height: Int): VideoFeedResult
     fun setInstrumentEnabled(enabled: Boolean)
@@ -27,4 +35,8 @@ interface CarLifeMediaPort : AutoCloseable {
     fun onAudioFrame(navigation: Boolean, data: ByteArray, aac: Boolean)
     fun onAudioStopped(navigation: Boolean, pause: Boolean)
     override fun close()
+}
+
+fun interface CarLifeMediaFactory {
+    fun create(host: HostSpec?, profile: StreamProfile, listener: CarLifeMediaListener): CarLifeMediaPort
 }

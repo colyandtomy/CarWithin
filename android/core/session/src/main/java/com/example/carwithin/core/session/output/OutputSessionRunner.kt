@@ -22,6 +22,7 @@ interface OutputListener {
     fun acknowledged(elapsedMs: Long) {}
     fun transportLost(reason: String) { finished(reason) }
     fun finished(reason: String? = null)
+    fun report(report: StreamStatsReport) {}
 }
 
 /**
@@ -114,6 +115,7 @@ class OutputSessionRunner(
                 }
                 val report = stats.sample(clock.elapsedMs(), source.freshFrames(), profile.fps(), source.maxReadyGapNs())
                 if (report != null) {
+                    listener.report(report)
                     listener.stats(StreamStatsFormatter.status(report))
                     for (line in StreamStatsFormatter.lines(report)) listener.log(line)
                 }

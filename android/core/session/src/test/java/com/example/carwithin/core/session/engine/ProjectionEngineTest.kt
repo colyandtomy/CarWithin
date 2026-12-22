@@ -1,0 +1,813 @@
+package com.example.carwithin.core.session.engine
+
+import android.view.Surface
+import com.example.carwithin.core.model.connection.PeerDevice
+import com.example.carwithin.core.model.connection.PeerTarget
+import com.example.carwithin.core.model.error.ProjectionError
+import com.example.carwithin.core.model.host.CarLifeHostCatalog
+import com.example.carwithin.core.model.host.HostSpec
+import com.example.carwithin.core.model.instrument.InstrumentCatalog
+import com.example.carwithin.core.model.instrument.InstrumentSpec
+import com.example.carwithin.core.model.profile.CanvasSize
+import com.example.carwithin.core.model.profile.CarLifeResolutionMode
+import com.example.carwithin.core.model.profile.OutputDisplayArea
+import com.example.carwithin.core.model.profile.StreamProfile
+import com.example.carwithin.core.protocol.port.CarLifeProtocol
+import com.example.carwithin.core.protocol.port.CarLifeProtocolFactory
+import com.example.carwithin.core.protocol.route.HotspotInfo
+import com.example.carwithin.core.protocol.route.InstrumentRoute
+import com.example.carwithin.core.session.input.CarLifeInputSession
+import com.example.carwithin.core.session.input.CarLifeState
+import com.example.carwithin.core.session.link.LinkKind
+import com.example.carwithin.core.session.link.LinkState
+import com.example.carwithin.core.session.output.OutputEvent
+import com.example.carwithin.core.session.output.OutputHandle
+import com.example.carwithin.core.session.output.OutputSessionFactory
+import com.example.carwithin.core.session.output.OutputSessionRunner
+import com.example.carwithin.core.session.output.OutputSource
+import com.example.carwithin.core.session.output.OutputState
+import com.example.carwithin.core.session.port.Cancellable
+import com.example.carwithin.core.session.port.CarLifeMediaFactory
+import com.example.carwithin.core.session.port.CarLifeMediaListener
+import com.example.carwithin.core.session.port.CarLifeMediaPort
+import com.example.carwithin.core.session.port.Clock
+import com.example.carwithin.core.session.port.DeviceInfo
+import com.example.carwithin.core.session.port.EncoderFactory
+import com.example.carwithin.core.session.port.ForegroundSession
+import com.example.carwithin.core.session.port.FrameSource
+import com.example.carwithin.core.session.port.HostPreferences
+import com.example.carwithin.core.session.port.HotspotDetector
+import com.example.carwithin.core.session.port.LogWriter
+import com.example.carwithin.core.session.port.NavigationSettings
+import com.example.carwithin.core.session.port.PeerTransport
+import com.example.carwithin.core.session.port.PermissionStatus
+import com.example.carwithin.core.session.port.ProjectionSettings
+import com.example.carwithin.core.session.port.Scheduler
+import com.example.carwithin.core.session.port.ScreenMetrics
+import com.example.carwithin.core.session.port.VideoFeedResult
+import com.example.carwithin.vendor.carlife.CarLifeLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.Executor
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProjectionEngineTest {
+    private class VirtualClock(var elapsed: Long = 0, var wall: Long = 1_700_000_000_000) : Clock {
+        override fun wallTimeMs(): Long = wall
+        override fun elapsedMs(): Long = elapsed
+        override fun elapsedNs(): Long = elapsed * 1_000_000L
+    }
+
+    private class VirtualScheduler(private val clock: VirtualClock) : Scheduler {
+        private data class Task(
+            val due: Long,
+            val seq: Long,
+            val action: () -> Unit,
+            var cancelled: Boolean = false,
+        )
+
+        private val queue = mutableListOf<Task>()
+        private var seq = 0L
+
+        override fun postDelayed(delayMs: Long, action: () -> Unit): Cancellable {
+            val task = Task(clock.elapsed + delayMs, seq++, action)
+            queue += task
+            return Cancellable { task.cancelled = true }
+        }
+
+        fun advanceBy(deltaMs: Long) {
+            val target = clock.elapsed + deltaMs
+            while (true) {
+                val next = queue.filter { !it.cancelled && it.due <= target }
+                    .minWithOrNull(compareBy({ it.due }, { it.seq })) ?: break
+                queue.remove(next)
+                clock.elapsed = next.due
+                next.action()
+            }
+            clock.elapsed = target
+        }
+    }
+
+    private class FakeSettings : ProjectionSettings, NavigationSettings, HostPreferences {
+        var fpsValue = 60
+        var mode = CarLifeResolutionMode.INSTRUMENT_PROPORTIONAL
+        var showAll = false
+        var label = ""
+        var target: PeerTarget? = null
+        var hotspot: String? = null
+        var gateway: String? = null
+        var area = OutputDisplayArea()
+        var fullAmapValue = false
+        var hintSeen = false
+        var preferredHost: String? = null
+
+        override fun fps(): Int = fpsValue
+        override fun setFps(fps: Int) { fpsValue = fps }
+        override fun resolutionMode(): CarLifeResolutionMode = mode
+        override fun setResolutionMode(mode: CarLifeResolutionMode) { this.mode = mode }
+        override fun showAllP2pDevices(): Boolean = showAll
+        override fun setShowAllP2pDevices(enabled: Boolean) { showAll = enabled }
+        override fun vehicleLabel(): String = label
+        override fun setVehicleLabel(label: String) { this.label = label.trim().take(40) }
+        override fun targetFor(spec: InstrumentSpec): PeerTarget? = target
+        override fun rememberTarget(spec: InstrumentSpec, target: PeerTarget) { this.target = target }
+        override fun rememberedHotspot(spec: InstrumentSpec): String? = hotspot
+        override fun rememberHotspot(spec: InstrumentSpec, identity: String) { hotspot = identity }
+        override fun gateway(spec: InstrumentSpec): String? = gateway
+        override fun setGateway(spec: InstrumentSpec, gateway: String) { this.gateway = gateway }
+        override fun displayArea(spec: InstrumentSpec): OutputDisplayArea = area
+        override fun setDisplayArea(spec: InstrumentSpec, area: OutputDisplayArea) { this.area = area }
+        override fun fullAmap(): Boolean = fullAmapValue
+        override fun setFullAmap(enabled: Boolean) { fullAmapValue = enabled }
+        override fun fullscreenDrawerHintSeen(): Boolean = hintSeen
+        override fun markFullscreenDrawerHintSeen() { hintSeen = true }
+        override fun preferredHostName(): String? = preferredHost
+        override fun setPreferredHostName(name: String?) { preferredHost = name }
+    }
+
+    private class FakePeerTransport : PeerTransport {
+        var currentListener: PeerTransport.Listener? = null
+        val scans = mutableListOf<Unit>()
+        val connects = mutableListOf<Triple<PeerTarget, Boolean, Boolean>>()
+        val inspects = mutableListOf<(() -> Unit)?>()
+        var disconnects = 0
+        var closed = false
+        var autoInspect = true
+        var inspectResult: PeerTarget? = null
+
+        override fun setListener(listener: PeerTransport.Listener) { currentListener = listener }
+        override fun scan() { scans += Unit }
+        override fun inspect(onResult: (PeerTarget?) -> Unit) {
+            inspects += null
+            if (autoInspect) onResult(inspectResult)
+        }
+        override fun connect(target: PeerTarget, automatic: Boolean, existingOnly: Boolean) {
+            connects += Triple(target, automatic, existingOnly)
+        }
+        override fun disconnect() {
+            disconnects++
+            currentListener?.route(null)
+        }
+        override fun close() { closed = true }
+        fun emitRoute(next: InstrumentRoute?) { currentListener?.route(next) }
+        fun emitStatus(message: String, connecting: Boolean) {
+            currentListener?.connectionStatus(message, connecting)
+        }
+        fun emitPeers(peers: List<PeerDevice>) { currentListener?.peers(peers) }
+    }
+
+    private class FakeProtocol(
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val callback: CarLifeLink.Callback,
+    ) : CarLifeProtocol {
+        var configuredHost: HostSpec? = null
+        var configureCalls = 0
+        val connectDeadlines = mutableListOf<Long>()
+        var keyframeCount = 0
+        val touches = mutableListOf<Triple<Int, Int, Int>>()
+        var stopCalls = 0
+        var closed = false
+        override val canvasWidth: Int get() = width
+        override val canvasHeight: Int get() = height
+        override val isClosed: Boolean get() = closed
+        override val isVideoStarted: Boolean get() = true
+        override val isEncryptionOn: Boolean get() = false
+        override fun configure(host: HostSpec?) { configuredHost = host; configureCalls++ }
+        override fun connect(deadlineMs: Long) { connectDeadlines += deadlineMs }
+        override fun requestKeyframe(): Boolean { keyframeCount++; return true }
+        override fun touch(action: Int, x: Int, y: Int): Boolean { touches += Triple(action, x, y); return true }
+        override fun stop() { stopCalls++; closed = true }
+    }
+
+    private class FakeProtocolFactory : CarLifeProtocolFactory {
+        val protocols = mutableListOf<FakeProtocol>()
+        override fun create(width: Int, height: Int, fps: Int, callback: CarLifeLink.Callback): CarLifeProtocol {
+            val protocol = FakeProtocol(width, height, fps, callback)
+            protocols += protocol
+            return protocol
+        }
+    }
+
+    private class FakeMedia(
+        val listener: CarLifeMediaListener,
+    ) : CarLifeMediaPort {
+        var outputEnabled = false
+        var previewSurface: Surface? = null
+        var feedCalls = 0
+        var closeCalls = 0
+        var nextResult = VideoFeedResult(
+            firstPicture = true,
+            hasPicture = true,
+            receivedFrames = 1,
+            renderedFrames = 1,
+        )
+
+        override fun attachPreview(surface: Surface?) { previewSurface = surface }
+        override fun frameSource(profile: StreamProfile, displayArea: OutputDisplayArea): FrameSource =
+            FakeFrameSource()
+        override fun onVideoInit(width: Int, height: Int, fps: Int) = Unit
+        override fun feedVideo(bytes: ByteArray, ptsUs: Long, width: Int, height: Int): VideoFeedResult {
+            feedCalls++
+            return nextResult
+        }
+        override fun setInstrumentEnabled(enabled: Boolean) { outputEnabled = enabled }
+        override fun onAudioFormat(navigation: Boolean, rate: Int, channels: Int, format: Int) = Unit
+        override fun onAudioFrame(navigation: Boolean, data: ByteArray, aac: Boolean) = Unit
+        override fun onAudioStopped(navigation: Boolean, pause: Boolean) = Unit
+        override fun close() { closeCalls++ }
+    }
+
+    private class FakeMediaFactory : CarLifeMediaFactory {
+        val sessions = mutableListOf<FakeMedia>()
+        override fun create(host: HostSpec?, profile: StreamProfile, listener: CarLifeMediaListener): CarLifeMediaPort {
+            val media = FakeMedia(listener)
+            sessions += media
+            return media
+        }
+    }
+
+    private class FakeFrameSource : FrameSource {
+        override fun draw(canvas: android.graphics.Canvas, paint: android.graphics.Paint, frame: Int): Boolean = true
+        override fun hasFreshFrame(): Boolean = true
+        override fun freshFrame(): Boolean = true
+    }
+
+    private class FakeOutputSessionFactory : OutputSessionFactory {
+        data class Started(
+            val token: Long,
+            val route: InstrumentRoute,
+            val profile: StreamProfile,
+            val source: FrameSource,
+            val onEvent: (OutputEvent) -> Unit,
+            var stopped: Boolean = false,
+        )
+
+        val sessions = mutableListOf<Started>()
+        override fun start(
+            token: Long,
+            route: InstrumentRoute,
+            profile: StreamProfile,
+            source: FrameSource,
+            onEvent: (OutputEvent) -> Unit,
+        ): OutputHandle {
+            val started = Started(token, route, profile, source, onEvent)
+            sessions += started
+            return OutputHandle { started.stopped = true }
+        }
+        fun emit(session: Started, event: OutputEvent) = session.onEvent(event)
+    }
+
+    private class FakeForeground : ForegroundSession {
+        var ensured = 0
+        var released = 0
+        override fun ensureRunning() { ensured++ }
+        override fun releaseIfIdle() { released++ }
+    }
+
+    private class FakeHotspot : HotspotDetector {
+        var current: HotspotInfo? = null
+        override fun current(spec: InstrumentSpec): HotspotInfo? = current
+    }
+
+    private class Harness(
+        val scope: TestScope,
+        val clock: VirtualClock,
+        val scheduler: VirtualScheduler,
+        val settings: FakeSettings,
+        val transport: FakePeerTransport,
+        val hotspot: FakeHotspot,
+        val protocols: FakeProtocolFactory,
+        val mediaFactory: FakeMediaFactory,
+        val output: FakeOutputSessionFactory,
+        val foreground: FakeForeground,
+        val engine: ProjectionEngine,
+        val effects: MutableList<ProjectionEffect>,
+    ) {
+        fun dispatch(action: ProjectionAction) {
+            engine.dispatch(action)
+            scope.advanceUntilIdle()
+        }
+
+        fun pump() {
+            scope.advanceUntilIdle()
+        }
+
+        fun advance(ms: Long) {
+            scheduler.advanceBy(ms)
+            scope.advanceUntilIdle()
+        }
+
+        fun lastProtocol(): FakeProtocol = protocols.protocols.last()
+        fun lastMedia(): FakeMedia = mediaFactory.sessions.last()
+        fun logs(): List<String> = engine.state.value.logs.map { it.line }
+    }
+
+    private fun TestScope.harness(
+        deviceManufacturer: String = "test",
+        sdkInt: Int = 33,
+        configureSettings: (FakeSettings) -> Unit = {},
+    ): Harness {
+        val clock = VirtualClock()
+        val scheduler = VirtualScheduler(clock)
+        val settings = FakeSettings().also(configureSettings)
+        val transport = FakePeerTransport()
+        val hotspot = FakeHotspot()
+        val protocols = FakeProtocolFactory()
+        val mediaFactory = FakeMediaFactory()
+        val output = FakeOutputSessionFactory()
+        val foreground = FakeForeground()
+        val effects = mutableListOf<ProjectionEffect>()
+        val permissions = object : PermissionStatus {
+            override fun hasWifiPermission(): Boolean = true
+            override fun hasFineLocation(): Boolean = true
+        }
+        val deviceInfo = object : DeviceInfo {
+            override val sdkInt: Int = sdkInt
+            override val manufacturer: String = deviceManufacturer
+            override fun isIgnoringBatteryOptimizations(): Boolean = true
+        }
+        val depLogger = LogWriter { }
+        val engineDispatcher = StandardTestDispatcher(testScheduler)
+        val deps = EngineDeps(
+            settings = settings,
+            navigationSettings = settings,
+            hostPreferences = settings,
+            peerTransport = transport,
+            hotspotDetector = hotspot,
+            protocolFactory = protocols,
+            mediaFactory = mediaFactory,
+            outputSessionFactory = output,
+            testPatternSourceFactory = { FakeFrameSource() },
+            screenMetrics = object : ScreenMetrics {
+                override fun size(): CanvasSize = 1080 to 2400
+            },
+            permissions = permissions,
+            foreground = foreground,
+            clock = clock,
+            scheduler = scheduler,
+            logWriter = depLogger,
+            deviceInfo = deviceInfo,
+            protocolExecutor = Executor { it.run() },
+            engineDispatcher = engineDispatcher,
+            spec = InstrumentCatalog.default,
+        )
+        val engineScope = CoroutineScope(SupervisorJob() + engineDispatcher)
+        val engine = ProjectionEngine(deps, engineScope)
+        engineScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            engine.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+        return Harness(this, clock, scheduler, settings, transport, hotspot, protocols, mediaFactory, output, foreground, engine, effects)
+    }
+
+    private val target = PeerTarget("EASYCONN_5G-ABC", "AA:BB:CC:DD:EE:FF")
+
+    private fun route(target: PeerTarget = this.target): InstrumentRoute = InstrumentRoute(
+        target,
+        "p2p-wlan0-0",
+        Inet4Address.getByName("192.168.49.1") as Inet4Address,
+        Inet4Address.getByName("192.168.49.2") as Inet4Address,
+        null,
+    )
+
+    @Test
+    fun startCarLifeWithAutoOutputReconnectsAndStreams() = runTest {
+        val h = harness { client ->
+            client.target = target
+        }
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        var state = h.engine.state.value
+        assertEquals("等待 OPPO Car+ 的本机 CarLife 连接", state.sourceText)
+        assertTrue(state.input is CarLifeState.Connecting)
+        assertEquals("光阳 H150（25 款）", state.spec.title)
+        assertEquals(1, h.protocols.protocols.size)
+        assertEquals(1600 to 700, h.protocols.protocols[0].width to h.protocols.protocols[0].height)
+        assertEquals(45_000L, h.protocols.protocols[0].connectDeadlines.single())
+        assertEquals(CarLifeHostCatalog.OPPO, h.protocols.protocols[0].configuredHost)
+        assertEquals(
+            listOf(Triple(target, true, false)),
+            h.transport.connects,
+        )
+        assertEquals("正在重连上次的仪表", state.outputText)
+        assertTrue(h.logs().any { it.contains("CarLife 自动输出 · 正在重连上次的仪表") })
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.LaunchCarLifeHost>().any { it.host == CarLifeHostCatalog.OPPO })
+
+        h.transport.emitRoute(route())
+        h.pump()
+        state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals("P2P 已连接 · EASYCONN_5G-ABC", state.connectionText)
+        assertTrue(state.link is LinkState.Connected)
+        assertEquals(LinkKind.P2P, state.link.kind)
+        assertEquals(1, h.output.sessions.size)
+        assertTrue(state.output is OutputState.Starting)
+        assertEquals(OutputSource.CARLIFE, state.output.source)
+        assertEquals("等待 CarLife 画面", state.outputText)
+        assertTrue(h.lastMedia().outputEnabled)
+        assertEquals(1, h.lastProtocol().keyframeCount)
+
+        h.lastProtocol().callback.onVideoInit(1280, 720, 60)
+        h.pump()
+        state = h.engine.state.value
+        assertEquals(1280, state.width)
+        assertEquals(720, state.height)
+        assertEquals(CarLifeState.Negotiated(1280 to 720, 60), state.input)
+        assertEquals("CarLife 已协商 1280×720 · 60 FPS，等待画面", state.sourceText)
+
+        h.lastMedia().nextResult = VideoFeedResult(
+            firstPicture = true,
+            hasPicture = true,
+            receivedFrames = 1,
+            renderedFrames = 1,
+        )
+        h.lastProtocol().callback.onVideoFrame(ByteArray(0), 0)
+        h.pump()
+        state = h.engine.state.value
+        assertTrue(state.pictureReady)
+        assertTrue(state.input is CarLifeState.Streaming)
+        assertTrue(h.logs().any { it.contains("CarLife 已接收首个完整关键帧") })
+        assertTrue(h.logs().any { it.contains("宿主调整画布，实际使用 1280×720") })
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().isEmpty())
+    }
+
+    @Test
+    fun firstPicturePromptsWhenInstrumentNotConnected() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.StartCarLife(null, withInstrument = true, canReconnect = true))
+        h.lastProtocol().callback.onVideoInit(1280, 720, 60)
+        h.lastProtocol().callback.onVideoFrame(ByteArray(0), 0)
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.pictureReady)
+        assertFalse(state.connected)
+        assertFalse(state.connecting)
+        val toasts = h.effects.filterIsInstance<ProjectionEffect.ShowToast>().map { it.text }
+        assertEquals(listOf("手机已有画面，回到 CarWithin 完成仪表连接"), toasts)
+        assertTrue(h.logs().any { it.contains("请手动打开系统车联组件或独立百度 CarLife+") })
+        assertEquals("请到连接设置选择仪表 · P2P 或仪表热点", state.outputText)
+        assertFalse(state.fullAmapPending)
+    }
+
+    @Test
+    fun connectionRequestsKeyframeAtFiveSecondsAndTimesOutAtSeventyFiveSeconds() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.StartCarLife(null, withInstrument = false, canReconnect = false))
+        assertEquals(45_000L, h.lastProtocol().connectDeadlines.single())
+        h.advance(50_000)
+        assertEquals(1, h.lastProtocol().keyframeCount)
+        assertTrue(h.engine.state.value.carLifeRunning)
+        h.advance(30_000)
+        val state = h.engine.state.value
+        assertFalse(state.carLifeRunning)
+        assertTrue(state.input is CarLifeState.Failed)
+        val expected = "等待 CarLife 首帧超时，请检查 车联组件 版本和连接界面"
+        assertEquals(expected, state.sourceText)
+        assertEquals("投屏已停止", state.outputText)
+        assertTrue(state.lastError is ProjectionError.Input)
+        assertEquals(expected, state.lastError?.message)
+        assertEquals(1, h.lastProtocol().stopCalls)
+        assertTrue(h.lastMedia().closeCalls >= 1)
+        assertEquals(1, h.foreground.released)
+        assertTrue(h.logs().any { it.contains(expected) })
+    }
+
+    @Test
+    fun unsupportedCanvasFailsSession() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.StartCarLife(null, withInstrument = false, canReconnect = false))
+        h.lastProtocol().callback.onVideoInit(4096, 720, 60)
+        h.pump()
+        val state = h.engine.state.value
+        assertFalse(state.carLifeRunning)
+        assertEquals("收到不支持的 CarLife 画布 4096×720", state.sourceText)
+        assertTrue(state.lastError is ProjectionError.Input)
+        assertEquals(1, h.lastProtocol().stopCalls)
+    }
+
+    @Test
+    fun baiduFallsBackTo848x480OnCloseBeforeFirstPicture() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.BAIDU_CARLIFE, withInstrument = false, canReconnect = false))
+        assertEquals(1, h.protocols.protocols.size)
+        assertEquals(1600 to 700, h.lastProtocol().width to h.lastProtocol().height)
+        h.lastProtocol().callback.onVideoInit(1600, 700, 60)
+        h.lastProtocol().callback.onClosed("视频通道断开")
+        h.pump()
+        assertEquals(2, h.protocols.protocols.size)
+        assertEquals(848 to 480, h.lastProtocol().width to h.lastProtocol().height)
+        assertTrue(h.logs().any { it.contains("目标尺寸未出画，回退至 848×480") })
+        var state = h.engine.state.value
+        assertTrue(state.carLifeRunning)
+        assertTrue(state.input is CarLifeState.Starting)
+        assertEquals((848 to 480), (state.input as CarLifeState.Starting).requestedCanvas)
+        assertTrue(h.lastProtocol().connectDeadlines.isEmpty())
+        assertTrue(h.protocols.protocols[0].stopCalls >= 1)
+
+        h.advance(850)
+        assertEquals(45_000L, h.lastProtocol().connectDeadlines.single())
+    }
+
+    @Test
+    fun samsungBaiduRestartsOnceAfterStarterReset() = runTest {
+        val h = harness(deviceManufacturer = "samsung")
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.BAIDU_CARLIFE, withInstrument = false, canReconnect = false))
+        h.lastProtocol().callback.onClosed("视频通道断开")
+        h.pump()
+        assertEquals(2, h.protocols.protocols.size)
+        assertTrue(h.logs().any { it.contains("三星 CarLife 启动后重置连接，正在重连一次") })
+        assertTrue(h.engine.state.value.carLifeRunning)
+        assertEquals(1, h.protocols.protocols[0].stopCalls)
+        // Second close is treated as a normal session end (only one automatic retry).
+        h.lastProtocol().callback.onClosed("视频通道断开")
+        h.pump()
+        assertEquals(2, h.protocols.protocols.size)
+        assertFalse(h.engine.state.value.carLifeRunning)
+        assertEquals("视频通道断开", h.engine.state.value.sourceText)
+    }
+
+    @Test
+    fun baiduRenegotiatesCanvasFromOutputGeometry() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        assertTrue(h.engine.state.value.connected)
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.BAIDU_CARLIFE, withInstrument = true, canReconnect = true))
+        assertEquals(1, h.protocols.protocols.size)
+        assertEquals(1, h.output.sessions.size)
+        h.lastProtocol().callback.onVideoInit(1600, 700, 60)
+        h.lastProtocol().callback.onVideoFrame(ByteArray(0), 0)
+        h.pump()
+        assertTrue(h.engine.state.value.pictureReady)
+
+        val session = h.output.sessions.single()
+        h.output.emit(session, OutputEvent.Geometry(session.token, 1600, 900))
+        h.pump()
+        assertTrue(h.engine.state.value.output is OutputState.Negotiating)
+        h.advance(1200)
+        assertEquals(2, h.protocols.protocols.size)
+        assertEquals(1600 to 900, h.lastProtocol().width to h.lastProtocol().height)
+        assertTrue(h.logs().any { it.contains("跟随输出尺寸，重新协商 CarLife 1600×900") })
+        assertTrue(h.protocols.protocols[0].stopCalls >= 1)
+        val input = h.engine.state.value.input
+        assertTrue(input is CarLifeState.Starting)
+        assertEquals(1600 to 900, (input as CarLifeState.Starting).requestedCanvas)
+    }
+
+    @Test
+    fun nonBaiduHostKeepsOriginalCanvasOnGeometryMismatch() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        h.lastProtocol().callback.onVideoInit(1600, 700, 60)
+        h.lastProtocol().callback.onVideoFrame(ByteArray(0), 0)
+        h.pump()
+        val session = h.output.sessions.single()
+        h.output.emit(session, OutputEvent.Geometry(session.token, 1600, 900))
+        h.pump()
+        h.advance(1200)
+        assertEquals(1, h.protocols.protocols.size)
+        assertTrue(h.logs().any { it.contains("当前车联组件保留原画面，按输出区域等比显示") })
+    }
+
+    @Test
+    fun hotspotConnectRemembersIdentityAndRejectsChangedHotspot() = runTest {
+        val h = harness()
+        val ssid = "EASYCONN_5G-KYMCO"
+        val bssid = "02:11:22:33:44:55"
+        val ap = HotspotInfo(
+            InstrumentRoute(
+                PeerTarget(ssid, bssid),
+                "wlan0",
+                Inet4Address.getByName("192.168.43.2") as Inet4Address,
+                Inet4Address.getByName("192.168.43.1") as Inet4Address,
+                null,
+            ),
+            ssid,
+            bssid,
+            "192.168.43.1",
+        )
+        h.hotspot.current = ap
+        h.dispatch(ProjectionAction.ConnectHotspot(ap))
+        var state = h.engine.state.value
+        assertTrue(state.connected)
+        assertTrue(state.link is LinkState.Connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+        assertEquals("已选择仪表热点 · $ssid · 网关 192.168.43.1", state.connectionText)
+        assertEquals(1, h.transport.disconnects)
+        assertEquals("$ssid/02:11:22:33:44:55/192.168.43.1", h.settings.hotspot)
+
+        val changed = ap.copy(bssid = "02:11:22:33:44:66")
+        h.hotspot.current = changed
+        h.dispatch(ProjectionAction.StartTestPattern)
+        state = h.engine.state.value
+        assertFalse(state.connected)
+        assertEquals("热点已变化，请重新确认仪表网络", state.connectionText)
+        assertEquals(0, h.output.sessions.size)
+
+        h.dispatch(ProjectionAction.ConnectHotspot(ap))
+        state = h.engine.state.value
+        assertFalse(state.connected)
+        assertEquals("当前网络已改变，请重新核对热点", state.connectionText)
+        assertEquals(changed, state.hotspot)
+    }
+
+    @Test
+    fun settingsRespectLegacyGuardsAndPersist() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.SetFps(30))
+        assertEquals(30, h.engine.state.value.fps)
+        assertEquals(30, h.settings.fpsValue)
+        h.dispatch(ProjectionAction.SetFps(45))
+        assertEquals(30, h.engine.state.value.fps)
+        h.dispatch(ProjectionAction.SetResolutionMode(CarLifeResolutionMode.HD_720))
+        assertEquals(1280, h.engine.state.value.resolvedCanvasWidth)
+        assertEquals(720, h.engine.state.value.resolvedCanvasHeight)
+        assertEquals(CarLifeResolutionMode.HD_720, h.settings.mode)
+        h.dispatch(ProjectionAction.SetVehicleLabel("  我的光阳 H150  "))
+        assertEquals("我的光阳 H150", h.engine.state.value.vehicleLabel)
+        assertEquals("我的光阳 H150", h.settings.label)
+        h.dispatch(ProjectionAction.SetShowAllP2pDevices(true))
+        assertTrue(h.engine.state.value.showAllP2pDevices)
+        assertTrue(h.settings.showAll)
+        val area = OutputDisplayArea(10, 12, 14, 16)
+        h.dispatch(ProjectionAction.ApplyDisplayArea(area))
+        assertEquals(area, h.engine.state.value.displayArea)
+        assertEquals(area, h.settings.area)
+        h.dispatch(ProjectionAction.SetHostPreference(CarLifeHostCatalog.XIAOMI))
+        assertEquals("XIAOMI", h.settings.preferredHost)
+        assertEquals("XIAOMI", h.engine.state.value.settings.preferredHostName)
+
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        h.transport.emitRoute(route())
+        h.pump()
+        assertEquals(1, h.output.sessions.size)
+        h.dispatch(ProjectionAction.SetFps(20))
+        h.dispatch(ProjectionAction.SetResolutionMode(CarLifeResolutionMode.HD_1080))
+        h.dispatch(ProjectionAction.ApplyDisplayArea(OutputDisplayArea(400, 400, 0, 0)))
+        h.dispatch(ProjectionAction.StartCarLife(null, withInstrument = false, canReconnect = false))
+        assertEquals(30, h.engine.state.value.fps)
+        assertEquals(CarLifeResolutionMode.HD_720, h.engine.state.value.resolutionMode)
+        assertEquals(area, h.engine.state.value.displayArea)
+        assertEquals(1, h.protocols.protocols.size)
+    }
+
+    @Test
+    fun testPatternStartsWithoutInputAndStopsOrReportsFailure() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.StartTestPattern)
+        assertTrue(h.output.sessions.isEmpty())
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartTestPattern)
+        var state = h.engine.state.value
+        assertEquals(1, h.output.sessions.size)
+        assertTrue(state.outputRunning)
+        assertTrue(state.testPattern)
+        assertEquals(OutputSource.TEST_PATTERN, state.output.source)
+        assertEquals("正在发送动态测试图", state.outputText)
+        assertFalse(state.carLifeRunning)
+
+        val first = h.output.sessions[0]
+        h.output.emit(first, OutputEvent.Geometry(first.token, 848, 480))
+        h.output.emit(first, OutputEvent.Status(first.token, "发送中 · 来源 20.0 FPS · 编码 20.0 FPS"))
+        h.pump()
+        state = h.engine.state.value
+        assertTrue(state.output is OutputState.Streaming)
+        assertTrue(state.outputText.startsWith("发送中"))
+        assertTrue(state.testPattern)
+
+        h.dispatch(ProjectionAction.StopTestPattern)
+        state = h.engine.state.value
+        assertTrue(first.stopped)
+        assertTrue(state.testFinished)
+        assertFalse(state.testPattern)
+        assertFalse(state.outputRunning)
+        assertEquals("测试已停止", state.outputText)
+        assertTrue(state.output is OutputState.Stopped)
+        assertEquals(1, h.foreground.released)
+
+        h.dispatch(ProjectionAction.StartTestPattern)
+        assertEquals(2, h.output.sessions.size)
+        val second = h.output.sessions[1]
+        h.output.emit(second, OutputEvent.Finished(second.token, "会话失败：IllegalStateException / boom"))
+        h.pump()
+        state = h.engine.state.value
+        assertEquals("会话失败：IllegalStateException / boom", state.outputFailure)
+        assertTrue(state.output is OutputState.Failed)
+        assertFalse(state.outputRunning)
+        assertTrue(state.lastError is ProjectionError.Output)
+    }
+
+    @Test
+    fun pauseAndResumeOutput() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        assertEquals(1, h.output.sessions.size)
+        assertTrue(h.lastMedia().outputEnabled)
+        h.dispatch(ProjectionAction.PauseOutput)
+        var state = h.engine.state.value
+        assertTrue(h.output.sessions[0].stopped)
+        assertFalse(state.outputRunning)
+        assertEquals("投屏已停止", state.outputText)
+        assertFalse(h.lastMedia().outputEnabled)
+
+        h.dispatch(ProjectionAction.ResumeOutput(canReconnect = true))
+        state = h.engine.state.value
+        assertEquals(2, h.output.sessions.size)
+        assertTrue(state.outputRunning)
+        assertTrue(state.output is OutputState.Starting)
+        assertEquals("等待 CarLife 画面", state.outputText)
+        assertTrue(h.lastMedia().outputEnabled)
+    }
+
+    @Test
+    fun instrumentDecoderErrorStopsOutputAndLogs() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        assertEquals(1, h.output.sessions.size)
+        h.lastMedia().listener.onInstrumentDecoderError("H264 解码失败")
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(h.output.sessions[0].stopped)
+        assertFalse(state.outputRunning)
+        assertEquals("仪表转码失败 · H264 解码失败", state.outputText)
+        assertTrue(h.logs().any { it.contains("H264 解码失败") })
+    }
+
+    @Test
+    fun disconnectInstrumentClearsP2pRouteAndOutput() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        h.pump()
+        assertTrue(h.engine.state.value.connected)
+        assertTrue(h.engine.state.value.outputRunning)
+        h.dispatch(ProjectionAction.DisconnectInstrument)
+        val state = h.engine.state.value
+        assertFalse(state.connected)
+        assertFalse(state.connecting)
+        assertFalse(state.outputRunning)
+        assertTrue(h.transport.disconnects >= 1)
+        assertTrue(h.output.sessions[0].stopped)
+        assertTrue(h.logs().none { it.contains("失败") })
+    }
+
+    @Test
+    fun permissionDeniedIsRecordedAndFlagged() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.WifiPermissionResult(granted = false, checkOnly = false))
+        val state = h.engine.state.value
+        assertTrue(state.wifiPermissionDenied)
+        assertTrue(h.logs().any { it.contains("请授予附近 Wi-Fi 设备或精确位置权限，然后重新扫描") })
+        assertTrue(h.transport.scans.isEmpty())
+    }
+
+    @Test
+    fun scanStartsDiscoveryAndInspection() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.ScanPeers)
+        assertEquals(1, h.transport.scans.size)
+        assertEquals(1, h.transport.inspects.size)
+        h.dispatch(ProjectionAction.PauseOutput)
+    }
+
+    @Test
+    fun fullAmapPendingOnlyWhileCarLifeRunsAndClearedByInputEnd() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.SetFullAmapEnabled(true))
+        assertTrue(h.engine.state.value.settings.fullAmap)
+        assertTrue(h.settings.fullAmapValue)
+        h.dispatch(ProjectionAction.SetFullAmapPending(true))
+        assertFalse(h.engine.state.value.fullAmapPending)
+        h.dispatch(ProjectionAction.StartCarLife(null, withInstrument = true, canReconnect = true))
+        assertTrue(h.engine.state.value.fullAmapPending)
+        h.dispatch(ProjectionAction.SetFullAmapPending(false))
+        assertFalse(h.engine.state.value.fullAmapPending)
+        h.dispatch(ProjectionAction.SetFullAmapEnabled(false))
+        assertFalse(h.engine.state.value.settings.fullAmap)
+        assertFalse(h.engine.state.value.fullAmapPending)
+    }
+}
