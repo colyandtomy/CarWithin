@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.carwithin.core.designsystem.theme.Disabled
 import com.example.carwithin.core.designsystem.theme.Error
-import com.example.carwithin.core.designsystem.theme.LogBackground
 import com.example.carwithin.core.designsystem.theme.OnSurface
 import com.example.carwithin.core.designsystem.theme.Outline
 import com.example.carwithin.core.designsystem.theme.Primary
@@ -45,7 +44,7 @@ fun LogPanel(
     Box(
         modifier.fillMaxWidth().height(132.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(LogBackground)
+            .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (lines.isEmpty()) {
