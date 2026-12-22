@@ -1,9 +1,11 @@
 package com.example.carwithin.feature.projection.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Person
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
@@ -52,9 +57,12 @@ import com.example.carwithin.feature.projection.ProjectionUiState
 fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     val state = ui.session
     val model = ui.model
-    val colors = MaterialTheme.colorScheme
     var infoDialog by remember { mutableStateOf<InfoDialog?>(null) }
     var editingArea by remember(model) { mutableStateOf(false) }
+    var editingVehicle by remember { mutableStateOf(false) }
+    var vehicleInput by remember { mutableStateOf("") }
+    var editingHost by remember { mutableStateOf(false) }
+    var editingSound by remember { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf("") }
 
@@ -68,10 +76,13 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         SettingsGroup("车辆与连接") {
             SettingRow(
                 Icons.Outlined.Edit,
-                "车辆名称",
+                "车辆信息",
                 description = "CarWithin 内显示的车辆名称",
                 detail = ui.vehicleDisplayName,
-                onClick = actions::openVehicleName,
+                onClick = {
+                    vehicleInput = ui.vehicleLabel
+                    editingVehicle = true
+                },
             )
             CardDivider()
             SettingRow(
@@ -92,33 +103,14 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         }
 
         SettingsGroup("CarLife 与导航") {
-            var hostsExpanded by remember { mutableStateOf(false) }
-            Box {
-                SettingRow(
-                    ImageVector.vectorResource(DesignR.drawable.ic_link),
-                    "本机车联组件",
-                    description = "选择用于本机 CarLife 的系统级组件",
-                    detail = ui.hostLabel,
-                    enabled = !state.carLifeRunning,
-                    onClick = { hostsExpanded = true },
-                )
-                DropdownMenu(hostsExpanded, { hostsExpanded = false }) {
-                    (listOf(null) + ui.environment.installedHosts).forEach { host ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (host?.id?.name == ui.preferredHost?.id?.name) "✓ " else "") +
-                                        (host?.title ?: "自动")
-                                )
-                            },
-                            onClick = {
-                                actions.setHostPreference(host)
-                                hostsExpanded = false
-                            },
-                        )
-                    }
-                }
-            }
+            SettingRow(
+                ImageVector.vectorResource(DesignR.drawable.ic_link),
+                "本机车联组件",
+                description = "选择用于本机 CarLife 的系统级组件",
+                detail = ui.hostLabel,
+                enabled = !state.carLifeRunning,
+                onClick = { editingHost = true },
+            )
             CardDivider()
             var fpsExpanded by remember { mutableStateOf(false) }
             Box {
@@ -147,7 +139,7 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 Icons.Outlined.PlayArrow,
                 "声音",
                 detail = "手机输出",
-                onClick = actions::openSound,
+                onClick = { editingSound = true },
             )
             if (ui.fullAmapSupported) {
                 CardDivider()
@@ -262,12 +254,6 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             )
         }
 
-        Text(
-            "CarWithin",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
         }
     }
 
@@ -280,6 +266,110 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             actions.saveDisplayArea(area)
             editingArea = false
         }
+    }
+    if (editingVehicle) {
+        AlertDialog(
+            onDismissRequest = { editingVehicle = false },
+            title = { Text("车辆信息") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = vehicleInput,
+                        onValueChange = { vehicleInput = it.take(40) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("车辆名称") },
+                        supportingText = {
+                            Text("留空将使用默认名称「${ProjectionDefaults.DEFAULT_VEHICLE_NAME}」")
+                        },
+                    )
+                    Text(
+                        "仅影响 CarWithin 内的显示名称，不会修改系统车联组件中的设备名称。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    actions.setVehicleLabel(vehicleInput)
+                    editingVehicle = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { editingVehicle = false }) { Text("取消") } },
+        )
+    }
+    if (editingHost) {
+        AlertDialog(
+            onDismissRequest = { editingHost = false },
+            title = { Text("本机车联组件") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (listOf(null) + ui.environment.installedHosts).forEach { host ->
+                        val selected = host?.id?.name == ui.preferredHost?.id?.name
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    actions.setHostPreference(host)
+                                    editingHost = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = "当前选中",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Text(host?.title ?: "自动")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editingHost = false }) { Text("取消") }
+            },
+        )
+    }
+    if (editingSound) {
+        AlertDialog(
+            onDismissRequest = { editingSound = false },
+            title = { Text("声音") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("由手机输出", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "使用系统当前的声音设备，可通过车机蓝牙播放",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            Icons.Outlined.Check,
+                            contentDescription = "当前选中",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        "CarLife 媒体的声音由手机输出；导航提示同样使用手机音频路由。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editingSound = false }) { Text("知道了") }
+            },
+        )
     }
     if (editingName) {
         AlertDialog(
