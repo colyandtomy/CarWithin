@@ -50,14 +50,12 @@ import com.example.carwithin.core.designsystem.component.OutlineButton
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.SectionCard
-import com.example.carwithin.core.designsystem.component.SmallOutlineButton
-import com.example.carwithin.core.designsystem.component.StatusBadge
 import com.example.carwithin.core.designsystem.component.StatusDot
-import com.example.carwithin.core.designsystem.theme.Disabled
 import com.example.carwithin.core.designsystem.theme.Error
 import com.example.carwithin.core.designsystem.theme.OnSurface
 import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
 import com.example.carwithin.core.designsystem.theme.Primary
+import com.example.carwithin.core.designsystem.theme.Success
 import com.example.carwithin.core.designsystem.theme.SurfaceVariant
 import com.example.carwithin.feature.projection.HomeConnectionState
 import com.example.carwithin.feature.projection.ProjectionActions
@@ -79,20 +77,20 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         }
     }
     var showConnectSheet by remember { mutableStateOf(false) }
-    var testing by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
     val latestSession by rememberUpdatedState(state)
-    LaunchedEffect(testing) {
-        if (!testing) return@LaunchedEffect
+    LaunchedEffect(checking) {
+        if (!checking) return@LaunchedEffect
         actions.checkExistingConnections()
         delay(1_600)
         val current = latestSession
-        testResult = when {
+        val message = when {
             current.connected -> "已连接 · 通信正常"
             current.hotspot != null -> "已检测到已连接的仪表热点 · 尚未连接仪表"
             else -> "未检测到已连接的仪表热点 · 请先在连接设置中连接"
         }
-        testing = false
+        checking = false
+        actions.showToast(message)
     }
 
     if (!ui.bound) {
@@ -129,149 +127,101 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
 
         SectionCard {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                HostRow(ui)
+                // 车联组件信息
+                val hostStarted = state.carLifeRunning
+                StatusRow(
+                    ok = hostStarted,
+                    title = "车联组件",
+                    content = ui.selectedHost?.title ?: "未检测到车联组件",
+                    trailing = {
+                        if (hostStarted) {
+                            AppTextButton(
+                                text = "前往控制台",
+                                onClick = { actions.selectTab(Screen.Console) },
+                            )
+                        } else {
+                            Text("未启动", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
+                        }
+                    },
+                )
                 CardDivider(Modifier.padding(horizontal = 0.dp))
+
+                // 连接信息
                 val configured = ui.savedConnectionName != null
-                val showUnconfigured = !configured &&
-                    (ui.homeState == HomeConnectionState.UNCONFIGURED || ui.homeState == HomeConnectionState.IDLE)
-                if (showUnconfigured) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("尚未配置连接", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "扫描仪表二维码，或扫描热点后选择仪表热点",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                StatusRow(
+                    ok = state.connected,
+                    title = "连接配置",
+                    content = ui.savedConnectionName ?: "未配置",
+                    trailing = {
+                        if (configured) {
+                            AppTextButton(
+                                text = if (checking) "检测中" else "检测连接",
+                                enabled = !checking && ui.homeState != HomeConnectionState.CONNECTING,
+                                onClick = {
+                                    if (!ui.environment.wifiPermissionGranted ||
+                                        !ui.environment.fineLocationGranted
+                                    ) {
+                                        actions.showToast("请先在权限管理中授予附近设备与精准定位权限")
+                                    } else {
+                                        checking = true
+                                    }
+                                },
+                            )
+                        } else {
+                            AppTextButton(
+                                text = "配置连接",
+                                onClick = { showConnectSheet = true },
                             )
                         }
-                        StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
-                    }
-                    PrimaryButton(
-                        text = "配置连接",
-                        onClick = { showConnectSheet = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                ui.savedConnectionName ?: "仪表连接",
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                            )
-                            Text(
-                                ui.savedConnectionKind ?: "尚未保存连接参数",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
-                        SmallOutlineButton(
-                            text = if (testing) "测试中…" else "测试",
-                            enabled = !testing && ui.homeState != HomeConnectionState.CONNECTING,
-                            onClick = {
-                                if (!ui.environment.wifiPermissionGranted ||
-                                    !ui.environment.fineLocationGranted
-                                ) {
-                                    testResult = "请先在权限管理中授予附近设备与精准定位权限"
-                                } else {
-                                    testResult = null
-                                    testing = true
-                                }
-                            },
-                        )
-                    }
-                    if (testing) {
+                    },
+                )
+
+                when (ui.homeState) {
+                    HomeConnectionState.CONNECTING -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             ProgressRing(size = 18.dp, strokeWidth = 2.dp)
                             Text(
-                                "正在检查已连接的仪表热点…",
+                                "正在连接车机…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
                         }
+                        PrimaryButton(
+                            text = "连接中…",
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            AppTextButton("取消连接", onClick = actions::cancelConnection)
+                        }
                     }
-                    testResult?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                    when (ui.homeState) {
-                        HomeConnectionState.CONNECTING -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                ProgressRing()
-                                Text("正在连接车机…", style = MaterialTheme.typography.bodyLarge)
-                            }
-                            PrimaryButton(
-                                text = "连接中…",
-                                onClick = {},
-                                enabled = false,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                AppTextButton("取消连接", onClick = actions::cancelConnection)
-                            }
-                        }
-                        HomeConnectionState.CONNECTED -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlineButton(
-                                    text = "快速停止",
-                                    onClick = actions::quickStop,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                PrimaryButton(
-                                    text = "进入控制台",
-                                    onClick = { actions.selectTab(Screen.Console) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        HomeConnectionState.RUNNING_UNLINKED -> {
-                            Text(
-                                "本机 CarLife 运行中 · 仪表尚未连接",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlineButton(
-                                    text = "快速停止",
-                                    onClick = actions::quickStop,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                PrimaryButton(
-                                    text = "进入控制台",
-                                    onClick = { actions.selectTab(Screen.Console) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        HomeConnectionState.FAILED -> {
-                            val detail = state.lastError?.message
-                                ?: state.outputFailure
-                                ?: "请检查组件与权限"
-                            Text(detail, style = MaterialTheme.typography.bodySmall, color = Error)
-                            PrimaryButton(
-                                text = "重试连接",
-                                onClick = actions::retryConnection,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                AppTextButton("连接设置", onClick = actions::openConnectionFromHome)
-                            }
-                        }
-                        else -> PrimaryButton(
-                            text = "快速启动",
-                            onClick = actions::startCarLife,
+                    HomeConnectionState.FAILED -> {
+                        Text(
+                            state.lastError?.message ?: state.outputFailure ?: "请检查组件与权限",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Error,
+                        )
+                        PrimaryButton(
+                            text = "重试连接",
+                            onClick = actions::retryConnection,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    HomeConnectionState.CONNECTED,
+                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
+                        text = "快速停止",
+                        onClick = actions::quickStop,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    else -> PrimaryButton(
+                        text = "快速启动",
+                        onClick = actions::startCarLife,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -322,23 +272,39 @@ private fun VehicleCard(ui: ProjectionUiState) {
     }
 }
 
+/**
+ * Shared row template for the home status card: indicator dot on the left,
+ * title/content stacked in the middle and an action or hint on the right.
+ */
 @Composable
-private fun HostRow(ui: ProjectionUiState) {
+private fun StatusRow(
+    ok: Boolean,
+    title: String,
+    content: String,
+    trailing: @Composable () -> Unit,
+) {
     Row(
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        StatusDot(color = if (ui.selectedHost != null) Primary else Disabled)
+        StatusDot(color = if (ok) Success else Primary, size = 10.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(ui.selectedHost?.title ?: "未检测到车联组件", style = MaterialTheme.typography.bodyLarge)
             Text(
-                ui.homeStatus,
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = OnSurface,
+            )
+            Text(
+                content,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                color = OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        StatusBadge(ui.hostBadge, active = ui.selectedHost != null)
+        trailing()
     }
 }
 

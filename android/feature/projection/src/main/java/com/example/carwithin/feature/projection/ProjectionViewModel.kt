@@ -400,6 +400,7 @@ class ProjectionViewModel(
     }
 
     override fun refreshEnvironment() = emit(ProjectionUiEffect.RefreshEnvironment)
+    override fun showToast(text: String) = emit(ProjectionUiEffect.ShowToast(text))
 
     // ---- Preview bridge ----
 

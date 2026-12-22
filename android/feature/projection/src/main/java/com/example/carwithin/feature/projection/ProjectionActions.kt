@@ -92,4 +92,5 @@ interface ProjectionActions : PreviewCallbacks {
     fun enterPictureInPicture()
     fun markFullscreenHintSeen()
     fun refreshEnvironment()
+    fun showToast(text: String)
 }
