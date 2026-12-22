@@ -1,20 +1,22 @@
 package com.example.carwithin.feature.projection.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Person
@@ -23,10 +25,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +52,11 @@ import com.example.carwithin.core.designsystem.component.InfoDialogView
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.SettingRow
 import com.example.carwithin.core.designsystem.component.TabTitleBar
+import com.example.carwithin.core.designsystem.theme.OnSurface
+import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
+import com.example.carwithin.core.designsystem.theme.Outline
+import com.example.carwithin.core.designsystem.theme.Primary
+import com.example.carwithin.core.designsystem.theme.SurfaceVariant
 import com.example.carwithin.core.model.profile.ProjectionDefaults
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
@@ -62,7 +70,9 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     var editingVehicle by remember { mutableStateOf(false) }
     var vehicleInput by remember { mutableStateOf("") }
     var editingHost by remember { mutableStateOf(false) }
+    var editingFps by remember { mutableStateOf(false) }
     var editingSound by remember { mutableStateOf(false) }
+    var editingResolution by remember { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf("") }
 
@@ -112,28 +122,14 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 onClick = { editingHost = true },
             )
             CardDivider()
-            var fpsExpanded by remember { mutableStateOf(false) }
-            Box {
-                SettingRow(
-                    ImageVector.vectorResource(DesignR.drawable.ic_frame_speed),
-                    "画面帧率",
-                    description = "本机 CarLife 请求的帧率，仪表侧按协商结果接收",
-                    detail = "${state.fps} FPS",
-                    enabled = ui.idle,
-                    onClick = { fpsExpanded = true },
-                )
-                DropdownMenu(fpsExpanded, { fpsExpanded = false }) {
-                    ProjectionDefaults.FRAME_RATES.forEach { fps ->
-                        DropdownMenuItem(
-                            text = { Text("$fps FPS") },
-                            onClick = {
-                                actions.selectFps(fps)
-                                fpsExpanded = false
-                            },
-                        )
-                    }
-                }
-            }
+            SettingRow(
+                ImageVector.vectorResource(DesignR.drawable.ic_frame_speed),
+                "画面帧率",
+                description = "本机 CarLife 请求的帧率，仪表侧按协商结果接收",
+                detail = "${state.fps} FPS",
+                enabled = ui.idle,
+                onClick = { editingFps = true },
+            )
             CardDivider()
             SettingRow(
                 Icons.Outlined.PlayArrow,
@@ -153,27 +149,13 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 )
                 if (ui.fullAmapEnabled) {
                     CardDivider()
-                    var resolutionExpanded by remember { mutableStateOf(false) }
-                    Box {
-                        SettingRow(
-                            ImageVector.vectorResource(DesignR.drawable.ic_output_screen),
-                            "画布分辨率",
-                            detail = ui.resolutionValue,
-                            enabled = ui.idle,
-                            onClick = { resolutionExpanded = true },
-                        )
-                        DropdownMenu(resolutionExpanded, { resolutionExpanded = false }) {
-                            ui.resolutionOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    onClick = {
-                                        actions.selectResolutionMode(option.mode)
-                                        resolutionExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    SettingRow(
+                        ImageVector.vectorResource(DesignR.drawable.ic_output_screen),
+                        "画布分辨率",
+                        detail = ui.resolutionValue,
+                        enabled = ui.idle,
+                        onClick = { editingResolution = true },
+                    )
                 }
             }
             CardDivider()
@@ -267,6 +249,60 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             editingArea = false
         }
     }
+    if (editingFps) {
+        AlertDialog(
+            onDismissRequest = { editingFps = false },
+            title = { Text("画面帧率") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProjectionDefaults.FRAME_RATES.forEach { fps ->
+                        OptionRow(
+                            title = "$fps FPS",
+                            selected = state.fps == fps,
+                            onClick = {
+                                actions.selectFps(fps)
+                                editingFps = false
+                            },
+                        )
+                    }
+                    Text(
+                        "本机 CarLife 请求的帧率，仪表侧按协商结果接收。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editingFps = false }) { Text("取消") }
+            },
+        )
+    }
+    if (editingResolution) {
+        AlertDialog(
+            onDismissRequest = { editingResolution = false },
+            title = { Text("画布分辨率") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ui.resolutionOptions.forEach { option ->
+                        OptionRow(
+                            title = option.label,
+                            selected = state.resolutionMode == option.mode,
+                            onClick = {
+                                actions.selectResolutionMode(option.mode)
+                                editingResolution = false
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editingResolution = false }) { Text("取消") }
+            },
+        )
+    }
     if (editingVehicle) {
         AlertDialog(
             onDismissRequest = { editingVehicle = false },
@@ -304,28 +340,21 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             onDismissRequest = { editingHost = false },
             title = { Text("本机车联组件") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     (listOf(null) + ui.environment.installedHosts).forEach { host ->
                         val selected = host?.id?.name == ui.preferredHost?.id?.name
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clickable {
-                                    actions.setHostPreference(host)
-                                    editingHost = false
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = "当前选中",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            Text(host?.title ?: "自动")
-                        }
+                        OptionRow(
+                            title = host?.title ?: "自动",
+                            description = if (host == null) "自动选择可用的系统级组件" else null,
+                            selected = selected,
+                            onClick = {
+                                actions.setHostPreference(host)
+                                editingHost = false
+                            },
+                        )
                     }
                 }
             },
@@ -339,26 +368,13 @@ fun SettingsScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             onDismissRequest = { editingSound = false },
             title = { Text("声音") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("由手机输出", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "使用系统当前的声音设备，可通过车机蓝牙播放",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(
-                            Icons.Outlined.Check,
-                            contentDescription = "当前选中",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OptionRow(
+                        title = "由手机输出",
+                        description = "使用系统当前的声音设备，可通过车机蓝牙播放",
+                        selected = true,
+                        onClick = {},
+                    )
                     Text(
                         "CarLife 媒体的声音由手机输出；导航提示同样使用手机音频路由。",
                         style = MaterialTheme.typography.bodySmall,
@@ -404,6 +420,50 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
         GroupLabel(title, Modifier.padding(horizontal = 0.dp))
         SectionCard {
             Column(content = content)
+        }
+    }
+}
+
+/** Option row used inside settings dialogs: radio mark plus a highlighted selected state. */
+@Composable
+private fun OptionRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    description: String? = null,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) Primary.copy(alpha = 0.14f) else SurfaceVariant)
+            .border(1.dp, if (selected) Primary else Outline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = Primary,
+                unselectedColor = OnSurfaceVariant,
+            ),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                color = if (selected) OnSurface else OnSurfaceVariant,
+            )
+            if (description != null) {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
         }
     }
 }
