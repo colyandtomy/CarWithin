@@ -12,10 +12,12 @@ import com.example.carwithin.core.model.profile.ProjectionDefaults
 import com.example.carwithin.core.protocol.route.HotspotInfo
 import com.example.carwithin.core.session.input.CarLifeState
 import com.example.carwithin.core.session.input.isActive
+import com.example.carwithin.core.session.link.HotspotState
 import com.example.carwithin.core.session.link.LinkState
 import com.example.carwithin.core.session.output.OutputState
 import com.example.carwithin.core.session.output.StreamStatsReport
 import com.example.carwithin.core.session.output.isActive
+import com.example.carwithin.core.session.output.isCarLifeActive
 import com.example.carwithin.core.session.output.isTestPattern
 
 enum class SessionPhase { IDLE, STARTING, CARLIFE_ACTIVE, OUTPUT_ACTIVE, FAILED }
@@ -28,6 +30,11 @@ data class SettingsSnapshot(
     val fullAmap: Boolean = false,
     val displayArea: OutputDisplayArea = OutputDisplayArea(),
     val preferredHostName: String? = null,
+    val userName: String = ProjectionDefaults.DEFAULT_USER_NAME,
+    val onboardingSeen: Boolean = false,
+    val savedTargetName: String? = null,
+    val savedTargetMac: String? = null,
+    val rememberedHotspot: String? = null,
 )
 
 data class CanvasSnapshot(
@@ -61,6 +68,7 @@ data class ProjectionState(
     val outputStartedMs: Long = 0,
     val lastReplyMs: Long = 0,
     val wifiPermissionDenied: Boolean = false,
+    val hotspotState: HotspotState = HotspotState.Idle,
 ) {
     val model: InstrumentSpec get() = spec
     val connectionText: String get() = link.message
@@ -81,4 +89,11 @@ data class ProjectionState(
     val carLifeRunning: Boolean get() = input.isActive
     val outputRunning: Boolean get() = output.isActive
     val testPattern: Boolean get() = output.isTestPattern
+    val userName: String get() = settings.userName
+    val onboardingSeen: Boolean get() = settings.onboardingSeen
+    val savedConnectionName: String?
+        get() = settings.savedTargetName
+            ?: settings.rememberedHotspot?.substringBefore("/")?.takeIf { it.isNotBlank() }
+    val savedConnectionIsP2p: Boolean get() = settings.savedTargetName != null
+    val carLifeCasting: Boolean get() = output.isCarLifeActive
 }

@@ -31,6 +31,11 @@ interface NavigationSettings {
     fun setFullAmap(enabled: Boolean)
     fun fullscreenDrawerHintSeen(): Boolean
     fun markFullscreenDrawerHintSeen()
+    fun userName(): String
+    fun setUserName(name: String)
+    fun onboardingSeen(): Boolean
+    fun markOnboardingSeen()
+    fun resetOnboarding()
 }
 
 /** Typed access to the MainActivity host preference file. */

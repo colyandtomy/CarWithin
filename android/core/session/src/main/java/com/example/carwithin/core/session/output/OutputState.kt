@@ -40,3 +40,6 @@ val OutputState.isActive: Boolean
 
 val OutputState.isTestPattern: Boolean
     get() = source == OutputSource.TEST_PATTERN && isActive
+
+val OutputState.isCarLifeActive: Boolean
+    get() = source == OutputSource.CARLIFE && isActive

@@ -10,6 +10,7 @@ sealed interface ProjectionEffect {
     data class OpenSettings(val action: String, val data: String? = null) : ProjectionEffect
     data class RequestWifiPermission(val checkOnly: Boolean = false) : ProjectionEffect
     data object RequestLocationPermission : ProjectionEffect
+    data object RequestHotspotPermission : ProjectionEffect
     data class OpenFullAmap(val width: Int, val height: Int, val resumeExisting: Boolean) : ProjectionEffect
     data object WarmUpAmap : ProjectionEffect
 }

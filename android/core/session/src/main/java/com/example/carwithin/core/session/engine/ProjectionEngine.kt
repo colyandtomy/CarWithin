@@ -1,5 +1,7 @@
 package com.example.carwithin.core.session.engine
 
+import com.example.carwithin.core.model.connection.HotspotCredentials
+import com.example.carwithin.core.model.connection.WifiHotspot
 import com.example.carwithin.core.model.error.ProjectionError
 import com.example.carwithin.core.model.host.CarLifeHostCatalog
 import com.example.carwithin.core.model.instrument.InstrumentCatalog
@@ -12,6 +14,7 @@ import com.example.carwithin.core.protocol.route.InstrumentRoute
 import com.example.carwithin.core.session.input.CarLifeInputController
 import com.example.carwithin.core.session.input.CarLifeInputSession
 import com.example.carwithin.core.session.input.CarLifeState
+import com.example.carwithin.core.session.link.HotspotState
 import com.example.carwithin.core.session.link.LinkCoordinator
 import com.example.carwithin.core.session.output.OutputEvent
 import com.example.carwithin.core.session.output.OutputHandle
@@ -24,6 +27,7 @@ import com.example.carwithin.core.session.port.DeviceInfo
 import com.example.carwithin.core.session.port.ForegroundSession
 import com.example.carwithin.core.session.port.FrameSource
 import com.example.carwithin.core.session.port.HostPreferences
+import com.example.carwithin.core.session.port.HotspotConnector
 import com.example.carwithin.core.session.port.HotspotDetector
 import com.example.carwithin.core.session.port.LogWriter
 import com.example.carwithin.core.session.port.NavigationSettings
@@ -54,6 +58,7 @@ data class EngineDeps(
     val hostPreferences: HostPreferences,
     val peerTransport: PeerTransport,
     val hotspotDetector: HotspotDetector,
+    val hotspotConnector: HotspotConnector,
     val protocolFactory: CarLifeProtocolFactory,
     val mediaFactory: CarLifeMediaFactory,
     val outputSessionFactory: OutputSessionFactory,
@@ -89,6 +94,7 @@ class ProjectionEngine(
     private val phone = deps.screenMetrics.size()
     private val initialMode = deps.settings.resolutionMode()
     private val resolved = CanvasPolicy.resolve(initialMode, spec, phone)
+    private val initialTarget = deps.settings.targetFor(spec)
     private val initialSettings = SettingsSnapshot(
         fps = deps.settings.fps(),
         resolutionMode = initialMode,
@@ -97,6 +103,11 @@ class ProjectionEngine(
         fullAmap = currentFullAmap(),
         displayArea = deps.settings.displayArea(spec),
         preferredHostName = deps.hostPreferences.preferredHostName(),
+        userName = deps.navigationSettings.userName(),
+        onboardingSeen = deps.navigationSettings.onboardingSeen(),
+        savedTargetName = initialTarget?.name(),
+        savedTargetMac = initialTarget?.mac(),
+        rememberedHotspot = deps.settings.rememberedHotspot(spec),
     )
     private val messages = Channel<EngineMessage>(Channel.UNLIMITED)
     private val _state = MutableStateFlow(
@@ -123,6 +134,16 @@ class ProjectionEngine(
     private var activeOutputMedia: MediaSize? = null
     private var nextOutputToken = 0L
     private var shutdownStarted = false
+    private var pendingHotspotRequest: PendingHotspot? = null
+    private var hotspotConnectFromQr = false
+    private var hotspotConnectSsid: String? = null
+    private var hotspotRetryToken = 0
+    private var hotspotRetries = 0
+
+    private sealed interface PendingHotspot {
+        data object Scan : PendingHotspot
+        data class Connect(val credentials: HotspotCredentials, val fromQr: Boolean) : PendingHotspot
+    }
 
     private val linkCoordinator: LinkCoordinator = LinkCoordinator(
         spec = spec,
@@ -213,6 +234,34 @@ class ProjectionEngine(
         },
     )
 
+    init {
+        deps.hotspotConnector.setListener(object : HotspotConnector.Listener {
+            override fun hotspots(networks: List<WifiHotspot>) = post {
+                publish { current ->
+                    if (current.hotspotState is HotspotState.Scanning) {
+                        current.copy(hotspotState = HotspotState.Scanned(networks))
+                    } else {
+                        current
+                    }
+                }
+            }
+
+            override fun scanFailed(message: String) = post { onHotspotScanFailed(message) }
+            override fun connecting(ssid: String) = post {
+                publish { current ->
+                    if (current.hotspotState is HotspotState.Connecting) current
+                    else current.copy(hotspotState = HotspotState.Connecting(ssid, hotspotConnectFromQr))
+                }
+            }
+            override fun connected(ssid: String) = post { onHotspotWifiConnected(ssid) }
+            override fun connectionFailed(ssid: String, message: String) = post {
+                failHotspotConnect(message.ifBlank { "无法连接热点 $ssid" })
+            }
+            override fun disconnected(ssid: String, reason: String) = post { onHotspotDisconnected(ssid, reason) }
+            override fun log(message: String) = post { record(message) }
+        })
+    }
+
     private val job: Job = scope.launch(deps.engineDispatcher) {
         for (message in messages) {
             when (message) {
@@ -238,6 +287,7 @@ class ProjectionEngine(
             stopOutput()
             inputController.stop()
             linkCoordinator.close()
+            deps.hotspotConnector.close()
             onStopped()
         })
         messages.close()
@@ -254,9 +304,17 @@ class ProjectionEngine(
     private fun publish(transform: (ProjectionState) -> ProjectionState) {
         val current = _state.value
         val transformed = transform(current)
-        val withLink = transformed.copy(
-            link = linkCoordinator.snapshot(transformed.settings.showAllP2pDevices),
-            phase = phaseOf(transformed),
+        val savedTarget = deps.settings.targetFor(spec)
+        val withSaved = transformed.copy(
+            settings = transformed.settings.copy(
+                savedTargetName = savedTarget?.name(),
+                savedTargetMac = savedTarget?.mac(),
+                rememberedHotspot = deps.settings.rememberedHotspot(spec),
+            ),
+        )
+        val withLink = withSaved.copy(
+            link = linkCoordinator.snapshot(withSaved.settings.showAllP2pDevices),
+            phase = phaseOf(withSaved),
         )
         _state.value = withLink
     }
@@ -312,6 +370,10 @@ class ProjectionEngine(
             is ProjectionAction.ReusePeer -> linkCoordinator.reusePeer(action.target)
             is ProjectionAction.ConnectHotspot ->
                 linkCoordinator.connectInstrumentAp(action.expected, action.gateway)
+            ProjectionAction.ScanHotspots -> startHotspotScan()
+            is ProjectionAction.ConnectHotspotCredentials -> connectHotspotCredentials(action)
+            is ProjectionAction.HotspotPermissionResult -> handleHotspotPermissionResult(action)
+            ProjectionAction.ResetHotspotState -> resetHotspotState()
             ProjectionAction.DisconnectInstrument -> disconnectInstrument()
             is ProjectionAction.SetShowAllP2pDevices -> {
                 deps.settings.setShowAllP2pDevices(action.enabled)
@@ -378,6 +440,23 @@ class ProjectionEngine(
                 if (action.granted && spec.usesNamedAp) linkCoordinator.inspectConnections()
             }
             ProjectionAction.MarkFullscreenHintSeen -> deps.navigationSettings.markFullscreenDrawerHintSeen()
+            is ProjectionAction.SetUserName -> {
+                deps.navigationSettings.setUserName(action.name)
+                val normalized = deps.navigationSettings.userName()
+                publish { it.copy(settings = it.settings.copy(userName = normalized)) }
+            }
+            ProjectionAction.MarkOnboardingSeen -> {
+                deps.navigationSettings.markOnboardingSeen()
+                publish { it.copy(settings = it.settings.copy(onboardingSeen = true)) }
+            }
+            ProjectionAction.ResetOnboarding -> {
+                deps.navigationSettings.resetOnboarding()
+                publish { it.copy(settings = it.settings.copy(onboardingSeen = false)) }
+            }
+            ProjectionAction.ClearLogs -> {
+                publish { it.copy(logs = emptyList()) }
+                record("日志已清空")
+            }
             is ProjectionAction.RecordLog -> record(action.message)
             ProjectionAction.StopAll -> {
                 stopOutput()
@@ -451,7 +530,152 @@ class ProjectionEngine(
 
     private fun disconnectInstrument() {
         publish { it.copy(testFinished = false, outputFailure = null) }
+        val wasAp = linkCoordinator.apRoute
         linkCoordinator.disconnect()
+        if (wasAp) {
+            hotspotRetryToken++
+            deps.hotspotConnector.disconnect()
+            publish { it.copy(hotspotState = HotspotState.Idle) }
+        }
+    }
+
+    // ---- Station-mode hotspot scanning and joining ----
+
+    private fun hotspotPermissionsGranted(): Boolean =
+        deps.permissions.hasWifiPermission() && deps.permissions.hasFineLocation()
+
+    private fun startHotspotScan() {
+        if (!spec.supportsAp) return
+        if (!hotspotPermissionsGranted()) {
+            pendingHotspotRequest = PendingHotspot.Scan
+            emit(ProjectionEffect.RequestHotspotPermission)
+            return
+        }
+        pendingHotspotRequest = null
+        publish { it.copy(hotspotState = HotspotState.Scanning) }
+        deps.hotspotConnector.scan()
+    }
+
+    private fun connectHotspotCredentials(action: ProjectionAction.ConnectHotspotCredentials) {
+        if (!spec.supportsAp) return
+        if (!hotspotPermissionsGranted()) {
+            pendingHotspotRequest = PendingHotspot.Connect(action.credentials, action.fromQr)
+            emit(ProjectionEffect.RequestHotspotPermission)
+            return
+        }
+        pendingHotspotRequest = null
+        beginHotspotConnect(action.credentials, action.fromQr)
+    }
+
+    private fun handleHotspotPermissionResult(action: ProjectionAction.HotspotPermissionResult) {
+        val pending = pendingHotspotRequest
+        pendingHotspotRequest = null
+        if (!action.granted) {
+            val message = "请授予附近 Wi-Fi 与精确定位权限后扫描并连接热点"
+            record(message)
+            publish {
+                it.copy(
+                    hotspotState = HotspotState.Failed(
+                        message,
+                        fromQr = pending is PendingHotspot.Connect && pending.fromQr,
+                    )
+                )
+            }
+            return
+        }
+        if (!hotspotPermissionsGranted()) {
+            val message = "权限仍未授予，请到系统设置中允许附近设备与精确定位"
+            record(message)
+            publish { it.copy(hotspotState = HotspotState.Failed(message)) }
+            return
+        }
+        when (pending) {
+            PendingHotspot.Scan -> startHotspotScan()
+            is PendingHotspot.Connect -> beginHotspotConnect(pending.credentials, pending.fromQr)
+            null -> Unit
+        }
+    }
+
+    private fun resetHotspotState() {
+        pendingHotspotRequest = null
+        hotspotRetryToken++
+        hotspotRetries = 0
+        publish { current ->
+            if (current.hotspotState is HotspotState.Idle) current
+            else current.copy(hotspotState = HotspotState.Idle)
+        }
+    }
+
+    private fun beginHotspotConnect(credentials: HotspotCredentials, fromQr: Boolean) {
+        pendingHotspotRequest = null
+        hotspotRetryToken++
+        hotspotRetries = 0
+        hotspotConnectFromQr = fromQr
+        hotspotConnectSsid = credentials.ssid
+        val hadRoute = linkCoordinator.route != null
+        if (hadRoute) {
+            stopOutput()
+            linkCoordinator.disconnect()
+        }
+        record("正在连接热点 ${credentials.ssid}")
+        publish { it.copy(hotspotState = HotspotState.Connecting(credentials.ssid, fromQr)) }
+        deps.hotspotConnector.connect(credentials)
+    }
+
+    private fun onHotspotScanFailed(message: String) {
+        record(message)
+        publish { it.copy(hotspotState = HotspotState.Failed(message)) }
+    }
+
+    private fun onHotspotWifiConnected(ssid: String) {
+        hotspotRetries = 0
+        hotspotConnectSsid = ssid
+        val token = ++hotspotRetryToken
+        record("已连接 Wi-Fi 热点 $ssid，等待仪表网关")
+        awaitHotspotGateway(ssid, token)
+    }
+
+    private fun awaitHotspotGateway(ssid: String, token: Int) {
+        if (token != hotspotRetryToken) return
+        val ap = deps.hotspotDetector.current(spec)
+        if (ap != null) {
+            linkCoordinator.connectInstrumentAp(ap)
+            if (linkCoordinator.route != null) {
+                publish { it.copy(hotspotState = HotspotState.Idle) }
+                record("已连接仪表热点 · ${ap.label}")
+                emit(ProjectionEffect.ShowToast("已连接仪表热点 · ${ap.ssid ?: ssid}"))
+            } else {
+                val message = _state.value.link.message
+                    .takeIf { it.isNotBlank() && it != "仪表未连接" }
+                    ?: "无法确认仪表热点，请核对热点名称"
+                failHotspotConnect(message)
+            }
+            return
+        }
+        if (hotspotRetries >= MAX_HOTSPOT_RETRIES) {
+            failHotspotConnect("已连接 Wi-Fi 热点 $ssid，但未检测到仪表网关，请核对热点后重试")
+            return
+        }
+        hotspotRetries++
+        deps.scheduler.postDelayed(HOTSPOT_RETRY_MS) { post { awaitHotspotGateway(ssid, token) } }
+    }
+
+    private fun failHotspotConnect(message: String) {
+        hotspotRetryToken++
+        record(message)
+        publish { it.copy(hotspotState = HotspotState.Failed(message, hotspotConnectFromQr)) }
+        emit(ProjectionEffect.ShowToast(message))
+    }
+
+    private fun onHotspotDisconnected(ssid: String, reason: String) {
+        if (!linkCoordinator.apRoute && _state.value.hotspotState !is HotspotState.Connecting) return
+        val detail = reason.takeIf { it.isNotBlank() }?.let { "热点连接已断开 · $it" } ?: "热点连接已断开"
+        record("Wi-Fi 热点 $ssid 已断开")
+        if (linkCoordinator.apRoute) {
+            stopOutput()
+            linkCoordinator.disconnect()
+        }
+        publish { it.copy(hotspotState = HotspotState.Failed(detail)) }
     }
 
     private fun prepareInstrument(canReconnect: Boolean) {
@@ -635,5 +859,10 @@ class ProjectionEngine(
         if (inputController.current == null && activeOutputHandle == null) {
             deps.foreground.releaseIfIdle()
         }
+    }
+
+    private companion object {
+        const val HOTSPOT_RETRY_MS = 500L
+        const val MAX_HOTSPOT_RETRIES = 12
     }
 }

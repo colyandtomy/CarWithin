@@ -149,6 +149,18 @@ class SettingsRepositoryTest {
         assertEquals("OPPO", hosts.preferredHostName())
         hosts.setPreferredHostName(null)
         assertNull(hosts.preferredHostName())
+
+        assertEquals("骑士", navigation.userName())
+        assertFalse(navigation.onboardingSeen())
+        navigation.setUserName("  小路  ")
+        navigation.markOnboardingSeen()
+        assertEquals("小路", store.values["user_name"])
+        assertEquals("小路", navigation.userName())
+        assertTrue(navigation.onboardingSeen())
+        navigation.setUserName("   ")
+        assertEquals("骑士", navigation.userName())
+        navigation.resetOnboarding()
+        assertFalse(store.values["onboarding_seen"] as Boolean)
     }
 
     @Test

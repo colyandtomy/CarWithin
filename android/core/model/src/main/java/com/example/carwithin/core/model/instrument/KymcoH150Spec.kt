@@ -20,5 +20,14 @@ object KymcoH150Spec : InstrumentSpec {
         append("\n\n启动与切换\n启动后按车联组件提示操作，再回到 CarWithin。手机预览只表示已收到画面，仪表还需连接。若只有测试图能显示，请检查车联组件和授权。")
     }
 
-    override fun matches(name: String?) = name?.startsWith("EASYCONN_5G-", ignoreCase = true) == true
+    override fun matches(name: String?): Boolean {
+        val trimmed = name?.trim() ?: return false
+        // The instrument's station hotspot is advertised as DIRECT-go-EASYCONN_5G-xxxx.
+        val normalized = if (trimmed.startsWith("DIRECT-go-", ignoreCase = true)) {
+            trimmed.substring("DIRECT-go-".length)
+        } else {
+            trimmed
+        }
+        return normalized.startsWith("EASYCONN_5G-", ignoreCase = true)
+    }
 }

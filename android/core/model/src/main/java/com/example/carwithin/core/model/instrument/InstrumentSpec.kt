@@ -20,6 +20,9 @@ interface InstrumentSpec {
     val usesManualGateway: Boolean get() = false
     val apGateway: String? get() = null
 
+    /** Factory default password for station-mode hotspots when the user connects manually. */
+    val apPassword: String get() = "12345678"
+
     fun matches(name: String?): Boolean
 
     fun matchesP2p(name: String?, showAll: Boolean): Boolean =

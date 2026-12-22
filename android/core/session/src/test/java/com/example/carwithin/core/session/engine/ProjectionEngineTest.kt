@@ -1,8 +1,10 @@
 package com.example.carwithin.core.session.engine
 
 import android.view.Surface
+import com.example.carwithin.core.model.connection.HotspotCredentials
 import com.example.carwithin.core.model.connection.PeerDevice
 import com.example.carwithin.core.model.connection.PeerTarget
+import com.example.carwithin.core.model.connection.WifiHotspot
 import com.example.carwithin.core.model.error.ProjectionError
 import com.example.carwithin.core.model.host.CarLifeHostCatalog
 import com.example.carwithin.core.model.host.HostSpec
@@ -18,6 +20,7 @@ import com.example.carwithin.core.protocol.route.HotspotInfo
 import com.example.carwithin.core.protocol.route.InstrumentRoute
 import com.example.carwithin.core.session.input.CarLifeInputSession
 import com.example.carwithin.core.session.input.CarLifeState
+import com.example.carwithin.core.session.link.HotspotState
 import com.example.carwithin.core.session.link.LinkKind
 import com.example.carwithin.core.session.link.LinkState
 import com.example.carwithin.core.session.output.OutputEvent
@@ -36,6 +39,7 @@ import com.example.carwithin.core.session.port.EncoderFactory
 import com.example.carwithin.core.session.port.ForegroundSession
 import com.example.carwithin.core.session.port.FrameSource
 import com.example.carwithin.core.session.port.HostPreferences
+import com.example.carwithin.core.session.port.HotspotConnector
 import com.example.carwithin.core.session.port.HotspotDetector
 import com.example.carwithin.core.session.port.LogWriter
 import com.example.carwithin.core.session.port.NavigationSettings
@@ -115,6 +119,8 @@ class ProjectionEngineTest {
         var fullAmapValue = false
         var hintSeen = false
         var preferredHost: String? = null
+        var userNameValue = "骑士"
+        var onboardingSeenValue = false
 
         override fun fps(): Int = fpsValue
         override fun setFps(fps: Int) { fpsValue = fps }
@@ -138,6 +144,14 @@ class ProjectionEngineTest {
         override fun markFullscreenDrawerHintSeen() { hintSeen = true }
         override fun preferredHostName(): String? = preferredHost
         override fun setPreferredHostName(name: String?) { preferredHost = name }
+        override fun userName(): String = userNameValue
+        override fun setUserName(name: String) {
+            val normalized = name.trim().take(20)
+            userNameValue = normalized.ifEmpty { "骑士" }
+        }
+        override fun onboardingSeen(): Boolean = onboardingSeenValue
+        override fun markOnboardingSeen() { onboardingSeenValue = true }
+        override fun resetOnboarding() { onboardingSeenValue = false }
     }
 
     private class FakePeerTransport : PeerTransport {
@@ -286,6 +300,26 @@ class ProjectionEngineTest {
         override fun current(spec: InstrumentSpec): HotspotInfo? = current
     }
 
+    private class FakeHotspotConnector : HotspotConnector {
+        var currentListener: HotspotConnector.Listener? = null
+        var scans = 0
+        val connects = mutableListOf<HotspotCredentials>()
+        var disconnects = 0
+        var closed = false
+
+        override fun setListener(listener: HotspotConnector.Listener) { currentListener = listener }
+        override fun scan() { scans++ }
+        override fun connect(credentials: HotspotCredentials) { connects += credentials }
+        override fun disconnect() { disconnects++ }
+        override fun close() { closed = true }
+
+        fun emitHotspots(networks: List<WifiHotspot>) { currentListener?.hotspots(networks) }
+        fun emitScanFailed(message: String) { currentListener?.scanFailed(message) }
+        fun emitConnected(ssid: String) { currentListener?.connected(ssid) }
+        fun emitConnectionFailed(ssid: String, message: String) { currentListener?.connectionFailed(ssid, message) }
+        fun emitDisconnected(ssid: String, reason: String = "") { currentListener?.disconnected(ssid, reason) }
+    }
+
     private class Harness(
         val scope: TestScope,
         val clock: VirtualClock,
@@ -293,6 +327,7 @@ class ProjectionEngineTest {
         val settings: FakeSettings,
         val transport: FakePeerTransport,
         val hotspot: FakeHotspot,
+        val hotspotConnector: FakeHotspotConnector,
         val protocols: FakeProtocolFactory,
         val mediaFactory: FakeMediaFactory,
         val output: FakeOutputSessionFactory,
@@ -322,6 +357,7 @@ class ProjectionEngineTest {
     private fun TestScope.harness(
         deviceManufacturer: String = "test",
         sdkInt: Int = 33,
+        permissions: PermissionStatus? = null,
         configureSettings: (FakeSettings) -> Unit = {},
     ): Harness {
         val clock = VirtualClock()
@@ -329,12 +365,13 @@ class ProjectionEngineTest {
         val settings = FakeSettings().also(configureSettings)
         val transport = FakePeerTransport()
         val hotspot = FakeHotspot()
+        val hotspotConnector = FakeHotspotConnector()
         val protocols = FakeProtocolFactory()
         val mediaFactory = FakeMediaFactory()
         val output = FakeOutputSessionFactory()
         val foreground = FakeForeground()
         val effects = mutableListOf<ProjectionEffect>()
-        val permissions = object : PermissionStatus {
+        val permissionStatus = permissions ?: object : PermissionStatus {
             override fun hasWifiPermission(): Boolean = true
             override fun hasFineLocation(): Boolean = true
         }
@@ -351,6 +388,7 @@ class ProjectionEngineTest {
             hostPreferences = settings,
             peerTransport = transport,
             hotspotDetector = hotspot,
+            hotspotConnector = hotspotConnector,
             protocolFactory = protocols,
             mediaFactory = mediaFactory,
             outputSessionFactory = output,
@@ -358,7 +396,7 @@ class ProjectionEngineTest {
             screenMetrics = object : ScreenMetrics {
                 override fun size(): CanvasSize = 1080 to 2400
             },
-            permissions = permissions,
+            permissions = permissionStatus,
             foreground = foreground,
             clock = clock,
             scheduler = scheduler,
@@ -374,7 +412,7 @@ class ProjectionEngineTest {
             engine.effects.collect { effects += it }
         }
         advanceUntilIdle()
-        return Harness(this, clock, scheduler, settings, transport, hotspot, protocols, mediaFactory, output, foreground, engine, effects)
+        return Harness(this, clock, scheduler, settings, transport, hotspot, hotspotConnector, protocols, mediaFactory, output, foreground, engine, effects)
     }
 
     private val target = PeerTarget("EASYCONN_5G-ABC", "AA:BB:CC:DD:EE:FF")
@@ -809,5 +847,136 @@ class ProjectionEngineTest {
         h.dispatch(ProjectionAction.SetFullAmapEnabled(false))
         assertFalse(h.engine.state.value.settings.fullAmap)
         assertFalse(h.engine.state.value.fullAmapPending)
+    }
+    private fun apInfo(ssid: String = "DIRECT-go-EASYCONN_5G-827265", bssid: String = "aa:b5:8e:82:72:65"): HotspotInfo =
+        HotspotInfo(
+            InstrumentRoute(
+                PeerTarget("EASYCONN_5G-827265", bssid),
+                "wlan0",
+                Inet4Address.getByName("192.168.43.2") as Inet4Address,
+                Inet4Address.getByName("192.168.43.1") as Inet4Address,
+                null,
+            ),
+            ssid,
+            bssid,
+            "192.168.43.1",
+        )
+
+    @Test
+    fun scanHotspotsRequestsPermissionAndPublishesNetworks() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.ScanHotspots)
+        assertEquals(1, h.hotspotConnector.scans)
+        assertEquals(HotspotState.Scanning, h.engine.state.value.hotspotState)
+        val networks = listOf(
+            WifiHotspot("DIRECT-go-EASYCONN_5G-827265", "aa:b5:8e:82:72:65", -48, true),
+            WifiHotspot("HomeWiFi", "11:22:33:44:55:66", -70, true),
+        )
+        h.hotspotConnector.emitHotspots(networks)
+        h.pump()
+        assertEquals(HotspotState.Scanned(networks), h.engine.state.value.hotspotState)
+    }
+
+    @Test
+    fun hotspotPermissionResultRetriesPendingScanOrConnect() = runTest {
+        var deny = true
+        val h = harness(permissions = object : PermissionStatus {
+            override fun hasWifiPermission(): Boolean = !deny
+            override fun hasFineLocation(): Boolean = !deny
+        })
+        h.dispatch(ProjectionAction.ScanHotspots)
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.RequestHotspotPermission>().isNotEmpty())
+        assertEquals(0, h.hotspotConnector.scans)
+        h.dispatch(ProjectionAction.HotspotPermissionResult(false))
+        assertTrue(h.engine.state.value.hotspotState is HotspotState.Failed)
+
+        val credentials = HotspotCredentials("DIRECT-go-EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
+        assertEquals(2, h.effects.filterIsInstance<ProjectionEffect.RequestHotspotPermission>().size)
+        assertEquals(0, h.hotspotConnector.connects.size)
+        deny = false
+        h.dispatch(ProjectionAction.HotspotPermissionResult(true))
+        assertEquals(listOf(credentials), h.hotspotConnector.connects)
+        assertEquals(HotspotState.Connecting(credentials.ssid, fromQr = true), h.engine.state.value.hotspotState)
+    }
+
+    @Test
+    fun qrHotspotConnectWaitsForGatewayAndRemembersInstrument() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("DIRECT-go-EASYCONN_5G-827265", "12345678", bssid = "aa:b5:8e:82:72:65")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
+        assertEquals(listOf(credentials), h.hotspotConnector.connects)
+        assertEquals(HotspotState.Connecting(credentials.ssid, fromQr = true), h.engine.state.value.hotspotState)
+
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        // Gateway not detected yet: retries on the scheduler.
+        assertTrue(h.engine.state.value.hotspotState is HotspotState.Connecting)
+        h.hotspot.current = apInfo()
+        h.advance(500)
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+        assertEquals(HotspotState.Idle, state.hotspotState)
+        assertEquals("DIRECT-go-EASYCONN_5G-827265/aa:b5:8e:82:72:65/192.168.43.1", h.settings.hotspot)
+        assertEquals("DIRECT-go-EASYCONN_5G-827265", state.savedConnectionName)
+        assertFalse(state.savedConnectionIsP2p)
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("已连接仪表热点") })
+    }
+
+    @Test
+    fun hotspotConnectFailureIsExposedAndDisconnectReleasesConnector() = runTest {
+        val h = harness()
+        h.hotspot.current = apInfo()
+        val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        h.advance(500)
+        assertTrue(h.engine.state.value.connected)
+        h.dispatch(ProjectionAction.DisconnectInstrument)
+        assertFalse(h.engine.state.value.connected)
+        assertEquals(1, h.hotspotConnector.disconnects)
+        assertEquals(HotspotState.Idle, h.engine.state.value.hotspotState)
+
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        h.hotspotConnector.emitConnectionFailed(credentials.ssid, "无法连接热点")
+        h.pump()
+        assertEquals(HotspotState.Failed("无法连接热点", fromQr = false), h.engine.state.value.hotspotState)
+        h.dispatch(ProjectionAction.ResetHotspotState)
+        assertEquals(HotspotState.Idle, h.engine.state.value.hotspotState)
+    }
+
+    @Test
+    fun clearLogsUserNameAndOnboardingPersist() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.RecordLog("第一条日志"))
+        assertTrue(h.logs().any { it.contains("第一条日志") })
+        h.dispatch(ProjectionAction.ClearLogs)
+        assertEquals(1, h.engine.state.value.logs.size)
+        assertTrue(h.logs().single().contains("日志已清空"))
+
+        h.dispatch(ProjectionAction.SetUserName("  小路  "))
+        assertEquals("小路", h.engine.state.value.userName)
+        assertEquals("小路", h.settings.userNameValue)
+        h.dispatch(ProjectionAction.SetUserName("   "))
+        assertEquals("骑士", h.engine.state.value.userName)
+
+        assertFalse(h.engine.state.value.onboardingSeen)
+        h.dispatch(ProjectionAction.MarkOnboardingSeen)
+        assertTrue(h.engine.state.value.onboardingSeen)
+        assertTrue(h.settings.onboardingSeenValue)
+        h.dispatch(ProjectionAction.ResetOnboarding)
+        assertFalse(h.engine.state.value.onboardingSeen)
+    }
+
+    @Test
+    fun savedConnectionSnapshotSurvivesRestart() = runTest {
+        val target = PeerTarget("EASYCONN_5G-ABC", "AA:BB:CC:DD:EE:FF")
+        val h = harness { it.target = target }
+        val state = h.engine.state.value
+        assertEquals("EASYCONN_5G-ABC", state.savedConnectionName)
+        assertTrue(state.savedConnectionIsP2p)
+        assertEquals("aa:bb:cc:dd:ee:ff", state.settings.savedTargetMac)
     }
 }

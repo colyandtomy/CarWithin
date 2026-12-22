@@ -18,6 +18,8 @@ object SettingsKeys {
     const val OUTPUT_AREA_PREFIX = "output_area_"
 
     const val FULL_AMAP = "full_amap"
+    const val USER_NAME = "user_name"
+    const val ONBOARDING_SEEN = "onboarding_seen"
     const val FULLSCREEN_DRAWER_HINT_SEEN = "fullscreen_drawer_hint_seen_v2"
     const val CARLIFE_HOST = "carlife_host"
 
