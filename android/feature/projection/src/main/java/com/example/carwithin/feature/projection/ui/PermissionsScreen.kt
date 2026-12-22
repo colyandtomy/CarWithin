@@ -1,6 +1,7 @@
 package com.example.carwithin.feature.projection.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,8 +41,8 @@ fun PermissionsScreen(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TabTitleBar("权限检查")
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp).navigationBarsPadding(),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,6 +100,11 @@ fun PermissionsScreen(
                 }
             }
 
+        }
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
+        ) {
             if (management) {
                 PrimaryButton(
                     text = "完成",

@@ -58,8 +58,8 @@ fun ComponentsScreen(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TabTitleBar("组件检查")
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp).navigationBarsPadding(),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             SectionCard {
@@ -124,6 +124,11 @@ fun ComponentsScreen(
                 )
             }
 
+        }
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
+        ) {
             if (management) {
                 PrimaryButton(
                     text = "完成",

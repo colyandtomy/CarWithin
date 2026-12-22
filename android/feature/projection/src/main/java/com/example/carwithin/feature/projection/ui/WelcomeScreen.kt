@@ -1,6 +1,7 @@
 package com.example.carwithin.feature.projection.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -34,41 +35,48 @@ import com.example.carwithin.feature.projection.ProjectionActions
 @Composable
 fun WelcomeScreen(actions: ProjectionActions) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding().navigationBarsPadding().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding(),
     ) {
-        Spacer(Modifier.weight(1f))
-        Box(
-            Modifier.size(108.dp).clip(RoundedCornerShape(28.dp)).background(PrimaryContainer),
-            contentAlignment = Alignment.Center,
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                ImageVector.vectorResource(DesignR.drawable.ic_motor),
-                contentDescription = null,
-                tint = OnSurface,
-                modifier = Modifier.size(56.dp),
+            Box(
+                Modifier.size(108.dp).clip(RoundedCornerShape(28.dp)).background(PrimaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    ImageVector.vectorResource(DesignR.drawable.ic_motor),
+                    contentDescription = null,
+                    tint = OnSurface,
+                    modifier = Modifier.size(56.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                "CarWithin",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Medium,
+                color = OnSurface,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "让手机成为光阳 H150 的 CarLife 车机端\n连接、投屏、一路随行",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
-        Spacer(Modifier.height(24.dp))
-        Text(
-            "CarWithin",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Medium,
-            color = OnSurface,
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "让手机成为光阳 H150 的 CarLife 车机端\n连接、投屏、一路随行",
-            style = MaterialTheme.typography.bodyMedium,
-            color = OnSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.weight(1f))
-        PrimaryButton(
-            text = "开始使用",
-            onClick = actions::openPermissionsOnboarding,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
+        ) {
+            PrimaryButton(
+                text = "开始使用",
+                onClick = actions::openPermissionsOnboarding,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
