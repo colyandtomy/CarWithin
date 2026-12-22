@@ -2,6 +2,7 @@ package com.example.carwithin.feature.projection.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,14 +42,15 @@ import com.example.carwithin.core.designsystem.component.LogPanel
 import com.example.carwithin.core.designsystem.component.OutlineButton
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
-import com.example.carwithin.core.designsystem.component.SectionCard
+import com.example.carwithin.core.designsystem.component.StatusDot
 import com.example.carwithin.core.designsystem.component.TabTitleBar
-import com.example.carwithin.core.designsystem.theme.Error
 import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
 import com.example.carwithin.core.designsystem.theme.Outline
 import com.example.carwithin.core.designsystem.theme.PreviewBackground
 import com.example.carwithin.core.designsystem.theme.Primary
+import com.example.carwithin.core.designsystem.theme.Success
 import com.example.carwithin.core.designsystem.theme.SurfaceVariant
+import com.example.carwithin.core.session.link.HotspotState
 import com.example.carwithin.feature.projection.HomeConnectionState
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
@@ -69,23 +72,27 @@ fun ConsoleScreen(
                 .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 车联组件：预览与状态引导
+            // 车联组件：预览与状态标识
             PreviewBox(ui, actions, showLiveSurface)
 
-            SectionCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ui.instrumentPrompt, style = MaterialTheme.typography.bodyLarge)
-                    ui.instrumentSetupHint?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                    ui.instrumentFlowDetail?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                    state.outputFailure?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = Error)
-                    }
-                    Text(ui.outputGuide, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
+            val linking = state.connecting || state.hotspotState is HotspotState.Connecting
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatusChip(
+                    label = "车联组件",
+                    value = if (state.carLifeRunning) "已启动" else "未启动",
+                    ok = state.carLifeRunning,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusChip(
+                    label = "车机连接",
+                    value = when {
+                        state.connected -> "已连接"
+                        linking -> "连接中"
+                        else -> "未连接"
+                    },
+                    ok = state.connected,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             // 日志（可折叠，默认折叠只显示最新一条）
@@ -220,6 +227,40 @@ private fun PreviewBox(
                     modifier = Modifier.size(34.dp),
                 )
                 Text("暂无实时画面", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Compact status indicator chip shown above the log on the console. */
+@Composable
+private fun StatusChip(
+    label: String,
+    value: String,
+    ok: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = SurfaceVariant,
+        border = BorderStroke(1.dp, Outline),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StatusDot(color = if (ok) Success else Primary, size = 8.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = OnSurfaceVariant)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (ok) Success else Primary,
+                    maxLines = 1,
+                )
             }
         }
     }
