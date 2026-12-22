@@ -17,6 +17,7 @@ import com.example.carwithin.core.media.CarLifeMediaSession
 import com.example.carwithin.core.media.video.H264EncoderFactory
 import com.example.carwithin.core.media.video.TestPatternFrameSource
 import com.example.carwithin.core.model.instrument.InstrumentCatalog
+import com.example.carwithin.core.platform.hotspot.AndroidHotspotConnector
 import com.example.carwithin.core.platform.hotspot.AndroidHotspotDetector
 import com.example.carwithin.core.platform.p2p.AndroidP2pTransport
 import com.example.carwithin.core.platform.system.AndroidClock
@@ -88,6 +89,7 @@ class AppContainer(context: Context) {
             hostPreferences = hostPreferences,
             peerTransport = AndroidP2pTransport(appContext, clock),
             hotspotDetector = AndroidHotspotDetector(appContext),
+            hotspotConnector = AndroidHotspotConnector(appContext),
             protocolFactory = protocolFactory,
             mediaFactory = CarLifeMediaFactory { host, profile, listener ->
                 CarLifeMediaSession(

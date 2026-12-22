@@ -15,7 +15,6 @@ import android.os.Bundle
 import android.os.IBinder
 import android.util.Rational
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -87,6 +86,17 @@ class MainActivity : ComponentActivity() {
             viewModel.onLocationPermissionResult(granted)
             refreshEnvironment()
         }
+    private val hotspotPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val granted = container.permissions.hasWifiPermission() &&
+                container.permissions.hasFineLocation()
+            viewModel.onHotspotPermissionResult(granted)
+            refreshEnvironment()
+        }
+    private val cameraPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            refreshEnvironment()
+        }
 
     private val windowEffects = object : ProjectionWindowEffects {
         override fun updateImmersiveFullscreen(enabled: Boolean) {
@@ -113,6 +123,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         viewModel = ViewModelProvider(
             this,
             ProjectionViewModel.Factory(buildEnvironment()),
@@ -177,6 +191,8 @@ class MainActivity : ComponentActivity() {
         unrestricted = container.powerPolicy.isUnrestricted(),
         hasPictureInPicture = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
         fullscreenDrawerHintSeen = container.navigationSettings.fullscreenDrawerHintSeen(),
+        cameraPermissionGranted =
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
     )
 
     private fun refreshEnvironment() {
@@ -194,8 +210,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleEffect(effect: ProjectionUiEffect) {
         when (effect) {
-            is ProjectionUiEffect.ShowToast ->
-                Toast.makeText(this, effect.text, Toast.LENGTH_LONG).show()
+            is ProjectionUiEffect.ShowToast -> Unit // Rendered by the in-app toast host.
             is ProjectionUiEffect.LaunchHost -> hostLauncher.launch(effect.host)
             is ProjectionUiEffect.OpenUrl -> systemIntents.openUrl(effect.url)
             is ProjectionUiEffect.OpenSettings -> systemIntents.openSettings(effect.action, effect.data)
@@ -206,6 +221,9 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.ACCESS_FINE_LOCATION,
                 )
             )
+            ProjectionUiEffect.RequestHotspotPermission -> requestHotspotPermission()
+            ProjectionUiEffect.RequestCameraPermission ->
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             is ProjectionUiEffect.OpenFullAmap -> lifecycleScope.launch {
                 amapNavigator.openFullMap(effect.width, effect.height, effect.resumeExisting)
             }
@@ -213,7 +231,17 @@ class MainActivity : ComponentActivity() {
             is ProjectionUiEffect.EnterPictureInPicture ->
                 enterFloatingWindow(effect.width, effect.height)
             ProjectionUiEffect.OpenAppDetails -> systemIntents.openAppDetails()
+            ProjectionUiEffect.RefreshEnvironment -> refreshEnvironment()
         }
+    }
+
+    private fun requestHotspotPermission() {
+        val permissions = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+        hotspotPermissionLauncher.launch(permissions.toTypedArray())
     }
 
     private fun requestWifiPermission(checkOnly: Boolean) {
