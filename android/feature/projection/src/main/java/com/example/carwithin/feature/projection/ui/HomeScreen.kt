@@ -140,7 +140,12 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                 onClick = { actions.selectTab(Screen.Console) },
                             )
                         } else {
-                            Text("未启动", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant)
+                            Text(
+                                "未启动",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = OnSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
                         }
                     },
                 )
