@@ -66,7 +66,7 @@ object ProjectionUiMapper {
                 session.resolutionMode,
                 session.resolvedCanvasWidth to session.resolvedCanvasHeight,
             ),
-            vehicleDisplayName = StatusTextMapper.vehicleDisplayName(session, model),
+            vehicleDisplayName = StatusTextMapper.vehicleDisplayName(session),
         )
     }
 }

@@ -7,6 +7,7 @@ import com.example.carwithin.core.model.instrument.InstrumentSpec
 import com.example.carwithin.core.designsystem.component.LogLine
 import com.example.carwithin.core.designsystem.component.LogTone
 import com.example.carwithin.core.model.profile.CanvasSize
+import com.example.carwithin.core.model.profile.ProjectionDefaults
 import com.example.carwithin.core.model.profile.CarLifeResolutionMode
 import com.example.carwithin.core.session.engine.ProjectionState
 import com.example.carwithin.core.session.engine.LogEntry
@@ -149,8 +150,8 @@ object StatusTextMapper {
         else -> "${mode.title}（${mode.note}）"
     }
 
-    fun vehicleDisplayName(state: ProjectionState, model: InstrumentSpec): String =
-        state.vehicleLabel.ifBlank { model.title }
+    fun vehicleDisplayName(state: ProjectionState): String =
+        state.vehicleLabel.ifBlank { ProjectionDefaults.DEFAULT_VEHICLE_NAME }
 
     /** Splits the engine's "HH:mm:ss.SSS message" log line for the console log panel. */
     fun splitLogLine(line: String): Pair<String, String> {

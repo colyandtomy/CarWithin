@@ -24,13 +24,13 @@ import com.example.carwithin.core.designsystem.component.AppTopBar
 import com.example.carwithin.core.designsystem.component.CardLabel
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.SectionCard
+import com.example.carwithin.core.model.profile.ProjectionDefaults
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
 
 @Composable
 fun VehicleNameScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     var input by remember(ui.vehicleLabel) { mutableStateOf(ui.vehicleLabel) }
-    val model = ui.model
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         AppTopBar(
             title = "车辆信息",
@@ -52,7 +52,7 @@ fun VehicleNameScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         label = { Text("车辆名称") },
-                        supportingText = { Text("留空则使用默认名称「${model.title}」") },
+                        supportingText = { Text("留空则使用默认名称「${ProjectionDefaults.DEFAULT_VEHICLE_NAME}」") },
                     )
                     PrimaryButton(
                         text = "保存",

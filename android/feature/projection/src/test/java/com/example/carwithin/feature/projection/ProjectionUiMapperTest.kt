@@ -138,7 +138,7 @@ class ProjectionUiMapperTest {
             resumed = true,
             floatingPreview = false,
         )
-        assertEquals(model.title, ui.vehicleDisplayName)
+        assertEquals("我的爱车", ui.vehicleDisplayName)
         assertFalse(ui.fullAmapEnabled)
         assertEquals(CarLifeResolutionMode.entries.size, ui.resolutionOptions.size)
     }

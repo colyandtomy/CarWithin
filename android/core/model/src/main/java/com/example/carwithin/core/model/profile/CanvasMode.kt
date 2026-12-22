@@ -16,6 +16,7 @@ object ProjectionDefaults {
     const val HEIGHT = 480
     const val DEFAULT_FPS = 60
     const val DEFAULT_USER_NAME = "骑士"
+    const val DEFAULT_VEHICLE_NAME = "我的爱车"
     val FRAME_RATES = listOf(20, 30, 60)
     val DEFAULT_RESOLUTION_MODE = CarLifeResolutionMode.INSTRUMENT_PROPORTIONAL
 }
