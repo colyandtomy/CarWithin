@@ -8,8 +8,13 @@ import com.example.carwithin.core.model.profile.CarLifeResolutionMode
 import com.example.carwithin.core.model.profile.MediaSize
 import com.example.carwithin.core.protocol.route.InstrumentRoute
 import com.example.carwithin.core.session.engine.ProjectionState
+import com.example.carwithin.core.session.engine.LogEntry
 import com.example.carwithin.core.session.input.CarLifeState
+import com.example.carwithin.core.session.link.HotspotState
+import com.example.carwithin.core.designsystem.component.LogTone
+import com.example.carwithin.core.model.connection.WifiHotspot
 import com.example.carwithin.core.session.link.LinkKind
+import com.example.carwithin.feature.projection.HomeConnectionState
 import com.example.carwithin.core.session.link.LinkState
 import com.example.carwithin.core.session.output.OutputSource
 import com.example.carwithin.core.session.output.OutputState
@@ -136,6 +141,58 @@ class ProjectionUiMapperTest {
         assertEquals(model.title, ui.vehicleDisplayName)
         assertFalse(ui.fullAmapEnabled)
         assertEquals(CarLifeResolutionMode.entries.size, ui.resolutionOptions.size)
+    }
+
+
+    @Test fun homeConnectionStateTracksHotspotAndSavedConnection() {
+        assertEquals(HomeConnectionState.UNCONFIGURED, StatusTextMapper.homeConnectionState(ProjectionState()))
+        val saved = ProjectionState(
+            settings = ProjectionState().settings.copy(rememberedHotspot = "EASYCONN_5G-8F2A/aa:bb:cc:dd:ee:ff/192.168.49.1"),
+        )
+        assertEquals("EASYCONN_5G-8F2A", saved.savedConnectionName)
+        assertEquals(HomeConnectionState.IDLE, StatusTextMapper.homeConnectionState(saved))
+        assertEquals("仪表热点", StatusTextMapper.savedConnectionKind(saved))
+        val connecting = saved.copy(hotspotState = HotspotState.Connecting("EASYCONN_5G-8F2A"))
+        assertEquals(HomeConnectionState.CONNECTING, StatusTextMapper.homeConnectionState(connecting))
+        val failed = saved.copy(hotspotState = HotspotState.Failed("连接失败"))
+        assertEquals(HomeConnectionState.FAILED, StatusTextMapper.homeConnectionState(failed))
+    }
+
+    @Test fun greetingDateAndHotspotSorting() {
+        assertEquals("上午好", StatusTextMapper.greeting(8))
+        assertEquals("中午好", StatusTextMapper.greeting(12))
+        assertEquals("下午好", StatusTextMapper.greeting(15))
+        assertEquals("晚上好", StatusTextMapper.greeting(22))
+        val model = InstrumentCatalog.default
+        val state = ProjectionState(
+            hotspotState = HotspotState.Scanned(
+                listOf(
+                    WifiHotspot("CoffeeShop", "00:00:00:00:00:01", -40, true),
+                    WifiHotspot("EASYCONN_5G-8F2A", "00:00:00:00:00:02", -70, true),
+                )
+            )
+        )
+        val items = StatusTextMapper.hotspotItems(state, model)
+        assertEquals(2, items.size)
+        assertTrue(items[0].isInstrument)
+        assertEquals("EASYCONN_5G-8F2A", items[0].network.ssid)
+        assertEquals("-70 dBm（一般）", items[0].signalText)
+        assertFalse(items[1].isInstrument)
+    }
+
+    @Test fun logLinesSplitTimestampAndClassifyTone() {
+        val lines = StatusTextMapper.logLines(
+            listOf(
+                LogEntry(1L, "12:00:00.000 连接失败，请检查热点"),
+                LogEntry(2L, "12:00:01.000 已连接仪表热点 · EASYCONN"),
+                LogEntry(3L, "12:00:02.000 正在扫描附近热点"),
+            )
+        )
+        assertEquals(3, lines.size)
+        assertEquals("12:00:00.000", lines[0].timestamp)
+        assertEquals(LogTone.ERROR, lines[0].tone)
+        assertEquals(LogTone.SUCCESS, lines[1].tone)
+        assertEquals(LogTone.NORMAL, lines[2].tone)
     }
 
     private fun route(): InstrumentRoute = InstrumentRoute(

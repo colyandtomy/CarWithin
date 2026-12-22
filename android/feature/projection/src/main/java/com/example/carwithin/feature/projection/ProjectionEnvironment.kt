@@ -11,6 +11,7 @@ data class ProjectionEnvironment(
     val honorAdapterNeedsHost: Boolean = false,
     val wifiPermissionGranted: Boolean = false,
     val fineLocationGranted: Boolean = false,
+    val cameraPermissionGranted: Boolean = false,
     val unrestricted: Boolean = true,
     val hasPictureInPicture: Boolean = true,
     val fullscreenDrawerHintSeen: Boolean = false,

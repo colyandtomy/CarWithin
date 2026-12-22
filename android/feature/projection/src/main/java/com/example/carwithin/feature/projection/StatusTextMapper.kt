@@ -1,13 +1,90 @@
 package com.example.carwithin.feature.projection
 
+import com.example.carwithin.core.model.connection.WifiHotspot
+import com.example.carwithin.core.model.host.CarLifeHostId
 import com.example.carwithin.core.model.host.HostSpec
 import com.example.carwithin.core.model.instrument.InstrumentSpec
+import com.example.carwithin.core.designsystem.component.LogLine
+import com.example.carwithin.core.designsystem.component.LogTone
 import com.example.carwithin.core.model.profile.CanvasSize
 import com.example.carwithin.core.model.profile.CarLifeResolutionMode
 import com.example.carwithin.core.session.engine.ProjectionState
+import com.example.carwithin.core.session.engine.LogEntry
+import com.example.carwithin.core.session.input.CarLifeState
+import com.example.carwithin.core.session.link.HotspotState
+import com.example.carwithin.core.session.output.OutputState
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** All derived Chinese display strings, kept pure so they can be unit-tested verbatim. */
 object StatusTextMapper {
+    private val HOME_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy年M月d日 EEEE HH:mm", Locale.SIMPLIFIED_CHINESE)
+
+    fun greeting(hour: Int): String = when (hour) {
+        in 5..10 -> "上午好"
+        in 11..13 -> "中午好"
+        in 14..17 -> "下午好"
+        else -> "晚上好"
+    }
+
+    fun homeDate(now: LocalDateTime): String = now.format(HOME_DATE_FORMAT)
+
+    fun signalDescription(rssi: Int): String {
+        val quality = when {
+            rssi >= -60 -> "良好"
+            rssi >= -75 -> "一般"
+            else -> "较弱"
+        }
+        return "$rssi dBm（$quality）"
+    }
+
+    fun homeConnectionState(state: ProjectionState): HomeConnectionState {
+        val failed = state.lastError != null || state.outputFailure != null ||
+            state.input is CarLifeState.Failed || state.output is OutputState.Failed ||
+            state.hotspotState is HotspotState.Failed
+        return when {
+            state.hotspotState is HotspotState.Connecting -> HomeConnectionState.CONNECTING
+            state.connecting -> HomeConnectionState.CONNECTING
+            failed -> HomeConnectionState.FAILED
+            state.carLifeRunning && state.connected -> HomeConnectionState.CONNECTED
+            state.carLifeRunning || state.outputRunning -> HomeConnectionState.RUNNING_UNLINKED
+            state.savedConnectionName == null && !state.connected -> HomeConnectionState.UNCONFIGURED
+            else -> HomeConnectionState.IDLE
+        }
+    }
+
+    fun connectionBadge(state: ProjectionState): String = when {
+        state.connecting || state.hotspotState is HotspotState.Connecting -> "连接中"
+        state.connected -> "已连接"
+        else -> "未连接"
+    }
+
+    fun connectionBadgeActive(state: ProjectionState): Boolean =
+        state.connecting || state.hotspotState is HotspotState.Connecting || state.connected
+
+    fun savedConnectionKind(state: ProjectionState): String? = when {
+        state.savedConnectionName == null -> null
+        state.savedConnectionIsP2p -> "P2P 设备"
+        else -> "仪表热点"
+    }
+
+    fun hotspotItems(state: ProjectionState, model: InstrumentSpec): List<HotspotScanItem> {
+        val networks = (state.hotspotState as? HotspotState.Scanned)?.networks ?: return emptyList()
+        return networks
+            .sortedWith(
+                compareByDescending<WifiHotspot> { model.matches(it.ssid) }
+                    .thenByDescending { it.rssi }
+            )
+            .map { network ->
+                HotspotScanItem(
+                    network = network,
+                    isInstrument = model.matches(network.ssid),
+                    signalText = signalDescription(network.rssi),
+                )
+            }
+    }
+
     fun homeStatus(
         state: ProjectionState,
         selectedHost: HostSpec?,
@@ -15,7 +92,7 @@ object StatusTextMapper {
     ): String = when {
         state.carLifeRunning -> state.sourceText
         selectedHost != null -> selectedHost.title
-        environment.installedHosts.any { it.id == com.example.carwithin.core.model.host.CarLifeHostId.HONOR } ->
+        environment.installedHosts.any { it.id == CarLifeHostId.HONOR } ->
             "请在设置中选择荣耀车联（实验）"
         environment.honorAdapterNeedsHost -> "荣耀内置转换盒不支持同机连接"
         else -> "需要兼容车联组件"
@@ -74,4 +151,30 @@ object StatusTextMapper {
 
     fun vehicleDisplayName(state: ProjectionState, model: InstrumentSpec): String =
         state.vehicleLabel.ifBlank { model.title }
+
+    /** Splits the engine's "HH:mm:ss.SSS message" log line for the console log panel. */
+    fun splitLogLine(line: String): Pair<String, String> {
+        val trimmed = line.trim()
+        val index = trimmed.indexOf(' ')
+        if (index <= 0) return "" to trimmed
+        return trimmed.substring(0, index) to trimmed.substring(index + 1)
+    }
+
+    fun logTone(message: String): LogTone = when {
+        ERROR_KEYWORDS.any { it in message } -> LogTone.ERROR
+        SUCCESS_KEYWORDS.any { it in message } -> LogTone.SUCCESS
+        else -> LogTone.NORMAL
+    }
+
+    fun logLines(logs: List<LogEntry>): List<LogLine> = logs.map { entry ->
+        val (stamp, message) = splitLogLine(entry.line)
+        LogLine(stamp, message, logTone(message))
+    }
+
+    private val ERROR_KEYWORDS = listOf(
+        "失败", "错误", "无法", "未检测", "断开", "超时", "拒绝", "异常", "未授予", "请检查",
+    )
+    private val SUCCESS_KEYWORDS = listOf(
+        "已连接", "连接成功", "已加入", "就绪", "已启动", "已发送", "已清空", "已停止",
+    )
 }

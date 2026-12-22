@@ -5,8 +5,10 @@ import android.view.Surface
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.carwithin.core.model.connection.HotspotCredentials
 import com.example.carwithin.core.model.connection.PeerDevice
 import com.example.carwithin.core.model.connection.PeerTarget
+import com.example.carwithin.core.model.connection.WifiHotspot
 import com.example.carwithin.core.model.host.HostSpec
 import com.example.carwithin.core.model.profile.CarLifeResolutionMode
 import com.example.carwithin.core.model.profile.OutputDisplayArea
@@ -46,6 +48,9 @@ class ProjectionViewModel(
     private var attachedSurface: Surface? = null
     private var collectJob: Job? = null
     private var fullAmapJob: Job? = null
+    private var onboardingSynced = false
+    private var scanAwaiting = false
+    private var lastScannedSsid: String? = null
 
     private val _uiState = MutableStateFlow(
         ProjectionUiMapper.map(
@@ -70,6 +75,7 @@ class ProjectionViewModel(
         fullAmapJob?.cancel()
         fullAmapJob = null
         client = newClient
+        onboardingSynced = false
         refreshUi()
         collectJob = viewModelScope.launch {
             launch {
@@ -91,6 +97,8 @@ class ProjectionViewModel(
         fullAmapJob = null
         client = null
         attachedSurface = null
+        onboardingSynced = false
+        scanAwaiting = false
         refreshUi()
     }
 
@@ -123,6 +131,14 @@ class ProjectionViewModel(
         client?.dispatch(ProjectionAction.LocationPermissionResult(granted))
     }
 
+    fun onHotspotPermissionResult(granted: Boolean) {
+        if (granted) {
+            environment = environment.copy(wifiPermissionGranted = true, fineLocationGranted = true)
+            refreshUi()
+        }
+        client?.dispatch(ProjectionAction.HotspotPermissionResult(granted))
+    }
+
     fun recordLog(message: String) {
         client?.dispatch(ProjectionAction.RecordLog(message))
     }
@@ -137,6 +153,19 @@ class ProjectionViewModel(
             resumed = resumed,
             floatingPreview = floatingPreview,
         )
+        if (client != null && !onboardingSynced) {
+            onboardingSynced = true
+            if (!session.onboardingSeen) {
+                navigator.openOnboarding(Screen.Home)
+            }
+        }
+        val page = navigator.current
+        if (scanAwaiting && session.connected && (page == Screen.Scan || page == Screen.Connection)) {
+            scanAwaiting = false
+            val name = lastScannedSsid ?: session.savedConnectionName.orEmpty()
+            emit(ProjectionUiEffect.ShowToast("连接成功 · $name"))
+            navigator.openTab(Screen.Home)
+        }
     }
 
     private fun emit(effect: ProjectionUiEffect) {
@@ -152,6 +181,7 @@ class ProjectionViewModel(
             is ProjectionEffect.RequestWifiPermission ->
                 emit(ProjectionUiEffect.RequestWifiPermission(effect.checkOnly))
             ProjectionEffect.RequestLocationPermission -> emit(ProjectionUiEffect.RequestLocationPermission)
+            ProjectionEffect.RequestHotspotPermission -> emit(ProjectionUiEffect.RequestHotspotPermission)
             is ProjectionEffect.OpenFullAmap ->
                 emit(ProjectionUiEffect.OpenFullAmap(effect.width, effect.height, effect.resumeExisting))
             ProjectionEffect.WarmUpAmap -> emit(ProjectionUiEffect.WarmUpAmap)
@@ -179,7 +209,47 @@ class ProjectionViewModel(
         client?.dispatch(action)
     }
 
-    // ---- CarLife / output controls ----
+    // ---- Navigation ----
+
+    override fun selectTab(tab: Screen) = navigator.openTab(tab)
+    override fun openConnectionFromHome() = navigator.openConnection(Screen.Home)
+    override fun openConnectionFromSettings() = navigator.openConnection(Screen.Settings)
+    override fun openConnectionFromConsole() = navigator.openConnection(Screen.Console)
+    override fun openScan() = navigator.openScan(
+        if (navigator.current == Screen.Connection) Screen.Connection else Screen.Home
+    )
+
+    override fun finishOnboarding() {
+        dispatch(ProjectionAction.MarkOnboardingSeen)
+        navigator.finishOnboarding(navigator.state.value.onboardingParent)
+    }
+
+    override fun skipOnboarding() {
+        dispatch(ProjectionAction.MarkOnboardingSeen)
+        navigator.finishOnboarding(navigator.state.value.onboardingParent)
+    }
+
+    override fun openPermissionsOnboarding() = navigator.openPermissions(management = false)
+    override fun openComponentsOnboarding() = navigator.openComponents(management = false)
+
+    override fun openPermissionsManagement() =
+        navigator.openPermissions(management = true, parent = Screen.Settings)
+
+    override fun openComponentsManagement() =
+        navigator.openComponents(management = true, parent = Screen.Settings)
+
+    override fun replayOnboarding() {
+        dispatch(ProjectionAction.ResetOnboarding)
+        navigator.openOnboarding(parent = Screen.Settings)
+    }
+
+    override fun openVehicleName() = navigator.open(Screen.VehicleName)
+    override fun openSound() = navigator.open(Screen.Sound)
+    override fun openAbout() = navigator.open(Screen.About)
+    override fun openFullscreen() = navigator.openFullscreen()
+    override fun back() = navigator.back()
+
+    // ---- Home / connection ----
 
     override fun startCarLife() {
         dispatch(
@@ -193,19 +263,56 @@ class ProjectionViewModel(
 
     override fun stopCarLife() = dispatch(ProjectionAction.StopCarLife)
 
-    override fun startCarLifeOnly() {
+    override fun startPreviewOnly() {
         dispatch(ProjectionAction.StartCarLife(host = null, withInstrument = false, canReconnect = false))
+        navigator.openTab(Screen.Console)
     }
 
-    override fun startTestPattern() = dispatch(ProjectionAction.StartTestPattern)
-    override fun stopTestPattern() = dispatch(ProjectionAction.StopTestPattern)
-    override fun pauseOutput() = dispatch(ProjectionAction.PauseOutput)
+    override fun retryConnection() {
+        val state = client?.state?.value
+        if (state?.carLifeRunning == true) {
+            dispatch(ProjectionAction.ResumeOutput(environment.wifiPermissionGranted))
+        } else {
+            startCarLife()
+        }
+    }
 
-    override fun resumeOutput() =
-        dispatch(ProjectionAction.ResumeOutput(environment.wifiPermissionGranted))
+    override fun quickStop() {
+        dispatch(ProjectionAction.StopCarLife)
+        dispatch(ProjectionAction.DisconnectInstrument)
+    }
 
-    override fun disconnectInstrument() = dispatch(ProjectionAction.DisconnectInstrument)
-    override fun scanPeers() = dispatch(ProjectionAction.ScanPeers)
+    override fun cancelConnection() {
+        scanAwaiting = false
+        lastScannedSsid = null
+        dispatch(ProjectionAction.StopCarLife)
+        dispatch(ProjectionAction.DisconnectInstrument)
+        dispatch(ProjectionAction.ResetHotspotState)
+    }
+
+    override fun scanHotspots() = dispatch(ProjectionAction.ScanHotspots)
+
+    override fun connectHotspotNetwork(network: WifiHotspot) {
+        scanAwaiting = true
+        lastScannedSsid = network.ssid
+        val credentials = HotspotCredentials(
+            ssid = network.ssid,
+            password = _uiState.value.model.apPassword,
+        )
+        dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = false))
+    }
+
+    override fun connectScannedHotspot(credentials: HotspotCredentials) {
+        scanAwaiting = true
+        lastScannedSsid = credentials.ssid
+        dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
+    }
+
+    override fun resetHotspotState() {
+        scanAwaiting = false
+        lastScannedSsid = null
+        dispatch(ProjectionAction.ResetHotspotState)
+    }
 
     override fun inspectConnections() =
         dispatch(ProjectionAction.InspectConnections(tryRememberedAp = false, requestPermission = false))
@@ -213,11 +320,42 @@ class ProjectionViewModel(
     override fun checkExistingConnections() =
         dispatch(ProjectionAction.InspectConnections(tryRememberedAp = false, requestPermission = true))
 
+    override fun scanPeers() = dispatch(ProjectionAction.ScanPeers)
     override fun connectPeer(device: PeerDevice) = dispatch(ProjectionAction.ConnectPeer(device))
     override fun reusePeer(target: PeerTarget) = dispatch(ProjectionAction.ReusePeer(target))
     override fun connectHotspot(ap: HotspotInfo?) = dispatch(ProjectionAction.ConnectHotspot(ap))
+    override fun disconnectInstrument() = dispatch(ProjectionAction.DisconnectInstrument)
     override fun setShowAllP2pDevices(enabled: Boolean) =
         dispatch(ProjectionAction.SetShowAllP2pDevices(enabled))
+
+    // ---- Console ----
+
+    override fun startCast() {
+        val state = client?.state?.value ?: return
+        if (state.carLifeRunning) {
+            dispatch(ProjectionAction.ResumeOutput(environment.wifiPermissionGranted))
+        } else {
+            startCarLife()
+        }
+    }
+
+    override fun stopCast() = dispatch(ProjectionAction.PauseOutput)
+    override fun startTestPattern() = dispatch(ProjectionAction.StartTestPattern)
+    override fun stopTestPattern() = dispatch(ProjectionAction.StopTestPattern)
+
+    override fun startCarLifeOnly() =
+        dispatch(ProjectionAction.StartCarLife(host = null, withInstrument = false, canReconnect = false))
+
+    override fun clearLogs() = dispatch(ProjectionAction.ClearLogs)
+
+    override fun openFullMap() {
+        val state = client?.state?.value ?: return
+        emit(ProjectionUiEffect.OpenFullAmap(state.width, state.height, resumeExisting = true))
+    }
+
+    override fun openAppDetails() = emit(ProjectionUiEffect.OpenAppDetails)
+
+    // ---- Settings ----
 
     override fun selectFps(fps: Int) = dispatch(ProjectionAction.SetFps(fps))
     override fun selectResolutionMode(mode: CarLifeResolutionMode) =
@@ -235,19 +373,20 @@ class ProjectionViewModel(
     override fun setFullAmap(enabled: Boolean) =
         dispatch(ProjectionAction.SetFullAmapEnabled(enabled))
 
+    override fun setUserName(name: String) = dispatch(ProjectionAction.SetUserName(name))
+
+    // ---- Platform requests ----
+
+    override fun requestWifiPermission() = emit(ProjectionUiEffect.RequestWifiPermission(checkOnly = false))
+    override fun requestLocationPermission() = emit(ProjectionUiEffect.RequestLocationPermission)
+    override fun requestCameraPermission() = emit(ProjectionUiEffect.RequestCameraPermission)
     override fun requestHotspotLocationPermission() =
         emit(ProjectionUiEffect.RequestLocationPermission)
 
     override fun openWifiSettings() =
         emit(ProjectionUiEffect.OpenSettings(Settings.ACTION_WIFI_SETTINGS))
 
-    override fun openAppDetails() = emit(ProjectionUiEffect.OpenAppDetails)
     override fun openUrl(url: String) = emit(ProjectionUiEffect.OpenUrl(url))
-
-    override fun openFullMap() {
-        val state = client?.state?.value ?: return
-        emit(ProjectionUiEffect.OpenFullAmap(state.width, state.height, resumeExisting = true))
-    }
 
     override fun enterPictureInPicture() {
         val state = client?.state?.value ?: return
@@ -259,6 +398,8 @@ class ProjectionViewModel(
         refreshUi()
         dispatch(ProjectionAction.MarkFullscreenHintSeen)
     }
+
+    override fun refreshEnvironment() = emit(ProjectionUiEffect.RefreshEnvironment)
 
     // ---- Preview bridge ----
 
@@ -285,18 +426,6 @@ class ProjectionViewModel(
         if (state.fullAmapPending) return
         emit(ProjectionUiEffect.OpenFullAmap(state.width, state.height, resumeExisting = true))
     }
-
-    // ---- Navigation ----
-
-    override fun openSettings() = navigator.open(Screen.Settings)
-    override fun openOutputFromHome() = navigator.showOutput(Screen.Home)
-    override fun openOutputFromSettings() = navigator.showOutput(Screen.Settings)
-    override fun openSound() = navigator.open(Screen.Sound)
-    override fun openVehicleName() = navigator.open(Screen.VehicleName)
-    override fun openAbout() = navigator.open(Screen.About)
-    override fun openDiagnostics() = navigator.open(Screen.Diagnostics)
-    override fun openFullscreen() = navigator.open(Screen.Fullscreen)
-    override fun back() = navigator.back()
 
     class Factory(
         private val environment: ProjectionEnvironment,

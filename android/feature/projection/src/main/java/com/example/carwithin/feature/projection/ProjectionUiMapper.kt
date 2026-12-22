@@ -1,10 +1,10 @@
 package com.example.carwithin.feature.projection
 
 import com.example.carwithin.core.model.host.CarLifeHostCatalog
-import com.example.carwithin.core.model.host.HostSpec
 import com.example.carwithin.core.model.profile.CanvasPolicy
 import com.example.carwithin.core.model.profile.CarLifeResolutionMode
 import com.example.carwithin.core.session.engine.ProjectionState
+import com.example.carwithin.core.session.link.HotspotState
 
 /** Maps engine state plus app environment into a single immutable UI state. */
 object ProjectionUiMapper {
@@ -33,6 +33,7 @@ object ProjectionUiMapper {
                 ),
             )
         }
+        val hotspotState = session.hotspotState
         return ProjectionUiState(
             bound = bound,
             session = session,
@@ -42,7 +43,19 @@ object ProjectionUiMapper {
             hostLabel = hostLabel,
             resumed = resumed,
             floatingPreview = floatingPreview,
-            idle = bound && !session.carLifeRunning && !session.outputRunning && !session.connecting,
+            idle = bound && !session.carLifeRunning && !session.outputRunning && !session.connecting &&
+                hotspotState !is HotspotState.Connecting,
+            homeState = StatusTextMapper.homeConnectionState(session),
+            connectionBadge = StatusTextMapper.connectionBadge(session),
+            connectionBadgeActive = StatusTextMapper.connectionBadgeActive(session),
+            savedConnectionName = session.savedConnectionName,
+            savedConnectionKind = StatusTextMapper.savedConnectionKind(session),
+            serviceRunning = session.carLifeRunning || session.outputRunning,
+            hotspotNetworks = StatusTextMapper.hotspotItems(session, model),
+            hotspotScanning = hotspotState is HotspotState.Scanning,
+            hotspotConnectingSsid = (hotspotState as? HotspotState.Connecting)?.ssid,
+            hotspotError = (hotspotState as? HotspotState.Failed)?.message,
+            hotspotErrorFromQr = (hotspotState as? HotspotState.Failed)?.fromQr == true,
             homeStatus = StatusTextMapper.homeStatus(session, selectedHost, environment),
             instrumentPrompt = StatusTextMapper.instrumentPrompt(session),
             instrumentSetupHint = StatusTextMapper.instrumentSetupHint(session),
