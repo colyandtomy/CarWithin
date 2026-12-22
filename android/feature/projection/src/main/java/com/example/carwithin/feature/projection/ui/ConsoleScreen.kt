@@ -135,6 +135,14 @@ fun ConsoleScreen(
                         enabled = ui.hasPip && state.carLifeRunning,
                     )
                 }
+                if (ui.fullAmapSupported && ui.fullAmapEnabled && state.carLifeRunning) {
+                    OutlineButton(
+                        text = "打开完整高德地图",
+                        onClick = actions::openFullMap,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = state.pictureReady,
+                    )
+                }
                 OutlineButton(
                     text = "清除日志",
                     onClick = actions::clearLogs,
