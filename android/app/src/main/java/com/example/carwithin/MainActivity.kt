@@ -10,6 +10,7 @@ import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -188,6 +189,7 @@ class MainActivity : ComponentActivity() {
         honorAdapterNeedsHost = hostDetector.honorAdapterNeedsSeparateHost(),
         wifiPermissionGranted = container.permissions.hasWifiPermission(),
         fineLocationGranted = container.permissions.hasFineLocation(),
+        wifiEnabled = (getSystemService(WifiManager::class.java))?.isWifiEnabled == true,
         unrestricted = container.powerPolicy.isUnrestricted(),
         hasPictureInPicture = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
         fullscreenDrawerHintSeen = container.navigationSettings.fullscreenDrawerHintSeen(),
