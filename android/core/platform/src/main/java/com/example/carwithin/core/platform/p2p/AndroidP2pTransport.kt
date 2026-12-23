@@ -13,6 +13,7 @@ import android.net.NetworkInfo
 import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Handler
@@ -49,6 +50,11 @@ class AndroidP2pTransport(
     private var awaitingGroup = false
     private var requestedConnection = false
     private var scanning = false
+    private var cleanupTarget: PeerTarget? = null
+    private var cleanupToken = 0
+    private var pendingScan = false
+    private var recentCancelTarget: PeerTarget? = null
+    private var recentCancelToken = 0
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -57,7 +63,7 @@ class AndroidP2pTransport(
                     val enabled = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1) ==
                         WifiP2pManager.WIFI_P2P_STATE_ENABLED
                     listener?.log(if (enabled) "P2P 可用" else "P2P 未启用，请检查 Wi-Fi 和系统定位开关")
-                    if (!enabled) fail("请开启 Wi-Fi 后重试")
+                    if (!enabled) fail("请开启 Wi-Fi 后重试", cleanGroup = false)
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> refreshPeers()
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
@@ -65,6 +71,11 @@ class AndroidP2pTransport(
                     val info = intent.getParcelableExtra<NetworkInfo>(WifiP2pManager.EXTRA_NETWORK_INFO)
                     if (info != null && !info.isConnected) {
                         if (route != null) fail("P2P 链路已断开")
+                    } else if (route == null && !connecting && cleanupTarget != null) {
+                        // The cancelled connection may have completed racing with cancelConnect.
+                        scheduleCleanupCheck(cleanupToken, cleanupTarget!!, 0, CLEANUP_POLL_MS)
+                    } else if (route == null && !connecting && recentCancelTarget != null) {
+                        removeOrphanGroupIfNeeded(recentCancelTarget!!)
                     } else {
                         verify(generation)
                     }
@@ -77,7 +88,7 @@ class AndroidP2pTransport(
         if (manager != null) {
             channel = manager.initialize(context, Looper.getMainLooper(), WifiP2pManager.ChannelListener {
                 channel = null
-                fail("P2P 系统通道已关闭，请重新打开 App")
+                fail("P2P 系统通道已关闭，请重新打开 App", cleanGroup = false)
             })
         }
         val filter = IntentFilter().apply {
@@ -115,6 +126,18 @@ class AndroidP2pTransport(
     }
 
     override fun scan() {
+        if (connecting || route != null || !ready()) return
+        if (cleanupTarget != null) {
+            // Wait for the cancelled attempt's P2P group to be removed; discovering while a
+            // stale group is still formed hides the instrument from the peer list.
+            pendingScan = true
+            listener?.connectionStatus("正在断开上一次连接，稍候扫描…", false)
+            return
+        }
+        startDiscovery()
+    }
+
+    private fun startDiscovery() {
         if (connecting || route != null || !ready()) return
         scanning = true
         val gen = ++generation
@@ -157,7 +180,7 @@ class AndroidP2pTransport(
     }
 
     override fun inspect(onResult: (PeerTarget?) -> Unit) {
-        if (!ready()) {
+        if (!ready() || cleanupTarget != null) {
             onResult(null)
             return
         }
@@ -180,6 +203,10 @@ class AndroidP2pTransport(
     override fun connect(target: PeerTarget, automatic: Boolean, existingOnly: Boolean) {
         if (!ready() || connecting) return
         if (route?.target == target) return
+        if (cleanupTarget != null) {
+            listener?.failure("正在取消上一次连接，请稍候重试")
+            return
+        }
         val gen = ++generation
         scanning = false
         requestedConnection = false
@@ -188,18 +215,7 @@ class AndroidP2pTransport(
         connecting = true
         awaitingGroup = false
         updateStatus(if (automatic) "正在尝试重连上次的仪表…" else "正在查找所选仪表…")
-        manager?.requestGroupInfo(channel, WifiP2pManager.GroupInfoListener { group ->
-            if (!current(gen)) return@GroupInfoListener
-            if (group == null) {
-                if (existingOnly) fail("原来的 P2P 连接已断开，请重新检查")
-                else findTarget(gen, clock.elapsedMs() + 10_000, true)
-            } else if (matchesGroup(group)) {
-                awaitingGroup = true
-                verify(gen)
-            } else {
-                fail("已有其他 P2P 连接，请先在系统中断开后再连接仪表")
-            }
-        })
+        lookupGroupAndConnect(gen, target, existingOnly, 0)
         main.postDelayed({
             if (!current(gen) || !connecting) return@postDelayed
             if (requestedConnection && ready()) {
@@ -208,6 +224,37 @@ class AndroidP2pTransport(
             }
             fail("P2P 连接超时，请检查仪表是否可连接后重试")
         }, 30_000)
+    }
+
+    private fun lookupGroupAndConnect(
+        gen: Int,
+        wanted: PeerTarget,
+        existingOnly: Boolean,
+        retries: Int,
+    ) {
+        manager?.requestGroupInfo(channel, WifiP2pManager.GroupInfoListener { group ->
+            if (!current(gen)) return@GroupInfoListener
+            when {
+                group == null -> {
+                    if (existingOnly) fail("原来的 P2P 连接已断开，请重新检查")
+                    else findTarget(gen, clock.elapsedMs() + 10_000, true)
+                }
+                matchesGroup(group, wanted) -> {
+                    awaitingGroup = true
+                    verify(gen)
+                }
+                isCancelledGroup(group, cleanupTarget ?: recentCancelTarget) &&
+                    retries < CLEANUP_REJOIN_RETRIES -> {
+                    // A group left over from a just-cancelled attempt blocks connecting; drop it
+                    // and retry instead of reporting an unrelated existing P2P connection.
+                    runCatching { manager?.removeGroup(channel, null) }
+                    main.postDelayed({
+                        if (current(gen)) lookupGroupAndConnect(gen, wanted, existingOnly, retries + 1)
+                    }, CLEANUP_POLL_MS)
+                }
+                else -> fail("已有其他 P2P 连接，请先在系统中断开后再连接仪表")
+            }
+        })
     }
 
     private fun findTarget(gen: Int, deadline: Long, startDiscovery: Boolean) {
@@ -245,11 +292,18 @@ class AndroidP2pTransport(
         }, gen))
     }
 
-    private fun matchesGroup(group: android.net.wifi.p2p.WifiP2pGroup): Boolean {
-        val wanted = target ?: return false
+    private fun matchesGroup(group: WifiP2pGroup, wanted: PeerTarget? = target): Boolean {
+        if (wanted == null) return false
         val owner = group.owner
         return !group.isGroupOwner && owner != null &&
             wanted.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)
+    }
+
+    private fun isCancelledGroup(group: WifiP2pGroup, cancelled: PeerTarget?): Boolean {
+        if (cancelled == null) return false
+        if (group.isGroupOwner) return true
+        val owner = group.owner ?: return false
+        return cancelled.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)
     }
 
     private fun updateStatus(message: String) {
@@ -257,7 +311,10 @@ class AndroidP2pTransport(
         listener?.log(message)
     }
 
-    private fun fail(message: String, notify: Boolean = true) {
+    private fun fail(message: String, notify: Boolean = true, cleanGroup: Boolean = true) {
+        val previousTarget = target
+        val cancelPending = requestedConnection && connecting
+        val mayHaveGroup = requestedConnection || awaitingGroup || route != null
         generation++
         scanning = false
         requestedConnection = false
@@ -267,6 +324,11 @@ class AndroidP2pTransport(
         invalidate()
         updateStatus(message)
         if (notify) listener?.failure(message)
+        if (cleanGroup && mayHaveGroup && previousTarget != null && ready()) {
+            // Any failed/cancelled attempt that may have formed a P2P group must drop it,
+            // otherwise the instrument stays hidden from later Wi-Fi Direct scans.
+            startCleanup(previousTarget, cancelPending)
+        }
     }
 
     private fun current(gen: Int): Boolean = !closed && generation == gen
@@ -317,6 +379,7 @@ class AndroidP2pTransport(
                     if (route != null && route == next) return@GroupInfoListener
                     if (route != null) invalidate()
                     route = next
+                    clearRecentCancel()
                     listener?.log(
                         "身份已核对：${wanted.mac()}，$iface ${localAddress.hostAddress} → ${remote.hostAddress}"
                     )
@@ -355,28 +418,117 @@ class AndroidP2pTransport(
     }
 
     override fun disconnect() {
-        val previous = if (requestedConnection) target else null
-        val pending = connecting
         fail("已断开 P2P", notify = false)
-        val gen = generation
-        if (previous != null && ready()) {
-            runCatching {
-                if (pending) manager?.cancelConnect(channel, null)
-                manager?.requestGroupInfo(channel, WifiP2pManager.GroupInfoListener { group ->
-                    if (!current(gen) || target != null || group == null || group.isGroupOwner) {
-                        return@GroupInfoListener
-                    }
-                    val owner = group.owner ?: return@GroupInfoListener
-                    if (previous.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)) {
-                        manager?.removeGroup(channel, null)
-                    }
-                })
-            }
+    }
+
+    /**
+     * Tears down a P2P group created by a connection attempt that was cancelled mid-flight.
+     * Runs independently from discovery generations so an immediate re-scan cannot drop the
+     * cleanup callback; scans requested meanwhile are replayed once the group is gone.
+     */
+    private fun startCleanup(target: PeerTarget, cancelPending: Boolean) {
+        val token = ++cleanupToken
+        cleanupTarget = target
+        if (cancelPending) runCatching { manager?.cancelConnect(channel, null) }
+        scheduleCleanupCheck(token, target, 0, 0L)
+        // Platform callbacks can be dropped (for example while Wi-Fi is turning off); never
+        // leave scanning/connecting blocked forever waiting for the group-info callback.
+        main.postDelayed({
+            if (token == cleanupToken) finishCleanup(token)
+        }, CLEANUP_TIMEOUT_MS)
+    }
+
+    private fun scheduleCleanupCheck(token: Int, target: PeerTarget, attempt: Int, delayMs: Long) {
+        if (delayMs <= 0L) {
+            main.post { attemptCleanup(token, target, attempt) }
+        } else {
+            main.postDelayed({ attemptCleanup(token, target, attempt) }, delayMs)
         }
+    }
+
+    private fun attemptCleanup(token: Int, target: PeerTarget, attempt: Int) {
+        if (token != cleanupToken) return
+        val m = manager
+        val ch = channel
+        if (!ready() || m == null || ch == null) {
+            finishCleanup(token)
+            return
+        }
+        m.requestGroupInfo(ch, WifiP2pManager.GroupInfoListener { group ->
+            if (token != cleanupToken) return@GroupInfoListener
+            if (group == null) {
+                if (attempt < CLEANUP_NULL_RECHECKS) {
+                    scheduleCleanupCheck(token, target, attempt + 1, CLEANUP_POLL_MS)
+                } else {
+                    finishCleanup(token)
+                }
+                return@GroupInfoListener
+            }
+            if (!isCancelledGroup(group, target)) {
+                finishCleanup(token)
+                return@GroupInfoListener
+            }
+            if (attempt >= CLEANUP_MAX_REMOVE_ATTEMPTS) {
+                finishCleanup(token)
+                return@GroupInfoListener
+            }
+            runCatching { m.removeGroup(ch, null) }
+            scheduleCleanupCheck(token, target, attempt + 1, CLEANUP_POLL_MS)
+        })
+    }
+
+    private fun finishCleanup(token: Int) {
+        if (token != cleanupToken) return
+        cleanupToken++
+        val target = cleanupTarget
+        cleanupTarget = null
+        if (target != null) rememberRecentCancel(target)
+        if (pendingScan) {
+            pendingScan = false
+            startDiscovery()
+        }
+    }
+
+    private fun rememberRecentCancel(target: PeerTarget) {
+        recentCancelTarget = target
+        val token = ++recentCancelToken
+        main.postDelayed({
+            if (token == recentCancelToken) recentCancelTarget = null
+        }, RECENT_CANCEL_WINDOW_MS)
+    }
+
+    private fun clearRecentCancel() {
+        recentCancelToken++
+        recentCancelTarget = null
+    }
+
+    private fun removeOrphanGroupIfNeeded(target: PeerTarget) {
+        val m = manager
+        val ch = channel
+        if (!ready() || m == null || ch == null) return
+        m.requestGroupInfo(ch, WifiP2pManager.GroupInfoListener { group ->
+            if (group == null || route != null || connecting) return@GroupInfoListener
+            if (!isCancelledGroup(group, target)) return@GroupInfoListener
+            runCatching { m.removeGroup(ch, null) }
+            listener?.log("已清理取消连接残留的 P2P 分组")
+            clearRecentCancel()
+            if (scanning) {
+                main.postDelayed({
+                    if (scanning && route == null && !connecting && cleanupTarget == null) {
+                        startDiscovery()
+                    }
+                }, CLEANUP_POLL_MS)
+            }
+        })
     }
 
     override fun close() {
         generation++
+        cleanupToken++
+        recentCancelToken++
+        cleanupTarget = null
+        recentCancelTarget = null
+        pendingScan = false
         closed = true
         main.removeCallbacksAndMessages(null)
         invalidate()
@@ -385,5 +537,14 @@ class AndroidP2pTransport(
             if (Build.VERSION.SDK_INT >= 27) ch.close()
             channel = null
         }
+    }
+
+    private companion object {
+        const val CLEANUP_POLL_MS = 300L
+        const val CLEANUP_NULL_RECHECKS = 2
+        const val CLEANUP_MAX_REMOVE_ATTEMPTS = 8
+        const val CLEANUP_REJOIN_RETRIES = 4
+        const val CLEANUP_TIMEOUT_MS = 4_000L
+        const val RECENT_CANCEL_WINDOW_MS = 10_000L
     }
 }
