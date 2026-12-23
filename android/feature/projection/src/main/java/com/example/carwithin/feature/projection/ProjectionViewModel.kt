@@ -277,6 +277,15 @@ class ProjectionViewModel(
         }
     }
 
+    override fun reconnectInstrument() {
+        val state = client?.state?.value ?: return
+        if (state.carLifeRunning) {
+            dispatch(ProjectionAction.ReconnectInstrument(environment.wifiPermissionGranted))
+        } else {
+            startCarLife()
+        }
+    }
+
     override fun quickStop() {
         scanAwaiting = false
         lastScannedSsid = null

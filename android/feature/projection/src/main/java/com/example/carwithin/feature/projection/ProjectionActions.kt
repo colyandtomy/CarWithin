@@ -48,6 +48,7 @@ interface ProjectionActions : PreviewCallbacks {
     fun stopCarLife()
     fun startPreviewOnly()
     fun retryConnection()
+    fun reconnectInstrument()
     fun quickStop()
     fun cancelConnection()
     fun scanHotspots()

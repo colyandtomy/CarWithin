@@ -39,6 +39,7 @@ sealed interface ProjectionAction {
     data class HotspotPermissionResult(val granted: Boolean) : ProjectionAction
     data object ResetHotspotState : ProjectionAction
     data object DisconnectInstrument : ProjectionAction
+    data class ReconnectInstrument(val canReconnect: Boolean) : ProjectionAction
     data class SetShowAllP2pDevices(val enabled: Boolean) : ProjectionAction
     data class SetFps(val fps: Int) : ProjectionAction
     data class SetResolutionMode(val mode: CarLifeResolutionMode) : ProjectionAction

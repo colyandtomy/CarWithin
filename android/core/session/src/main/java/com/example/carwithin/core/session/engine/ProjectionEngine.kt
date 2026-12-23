@@ -379,6 +379,7 @@ class ProjectionEngine(
             is ProjectionAction.HotspotPermissionResult -> handleHotspotPermissionResult(action)
             ProjectionAction.ResetHotspotState -> resetHotspotState()
             ProjectionAction.DisconnectInstrument -> disconnectInstrument()
+            is ProjectionAction.ReconnectInstrument -> reconnectInstrument(action)
             is ProjectionAction.SetShowAllP2pDevices -> {
                 deps.settings.setShowAllP2pDevices(action.enabled)
                 publish { it.copy(settings = it.settings.copy(showAllP2pDevices = action.enabled)) }
@@ -529,6 +530,21 @@ class ProjectionEngine(
         } else {
             record("请授予附近 Wi-Fi 设备或精确位置权限，然后重新扫描")
             publish { it.copy(wifiPermissionDenied = true) }
+        }
+    }
+
+    private fun reconnectInstrument(action: ProjectionAction.ReconnectInstrument) {
+        if (inputController.current == null) return
+        stopOutput("正在重新连接仪表")
+        autoOutput = true
+        val hadLink = linkCoordinator.route != null || linkCoordinator.connecting ||
+            _state.value.hotspotState is HotspotState.Connecting
+        if (hadLink) {
+            disconnectInstrument()
+            // 等旧链路断开回调处理完再重新检测/连接，避免复用已失效的路由
+            post { if (inputController.current != null) prepareInstrument(action.canReconnect) }
+        } else {
+            prepareInstrument(action.canReconnect)
         }
     }
 

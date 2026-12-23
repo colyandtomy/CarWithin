@@ -165,6 +165,10 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         when {
                             state.instrumentConnecting || checking ->
                                 ProgressRing(size = 18.dp, strokeWidth = 2.dp)
+                            configured && hostStarted -> AppTextButton(
+                                text = "重新连接",
+                                onClick = actions::reconnectInstrument,
+                            )
                             configured -> AppTextButton(
                                 text = "检测连接",
                                 enabled = ui.homeState != HomeConnectionState.CONNECTING,

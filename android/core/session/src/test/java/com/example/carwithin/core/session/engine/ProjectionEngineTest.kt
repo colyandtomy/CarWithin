@@ -999,6 +999,53 @@ class ProjectionEngineTest {
     }
 
     @Test
+    fun reconnectInstrumentConnectsSavedTargetAndStartsStreaming() = runTest {
+        val h = harness { client -> client.target = target }
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = false, canReconnect = false))
+        assertTrue(h.engine.state.value.carLifeRunning)
+        assertFalse(h.engine.state.value.connected)
+        assertTrue(h.transport.connects.isEmpty())
+        assertTrue(h.output.sessions.isEmpty())
+
+        h.dispatch(ProjectionAction.ReconnectInstrument(canReconnect = true))
+        assertEquals(1, h.transport.inspects.size)
+        assertEquals(listOf(Triple(target, true, false)), h.transport.connects)
+
+        h.transport.emitRoute(route())
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertTrue(state.outputRunning)
+        assertEquals(1, h.output.sessions.size)
+        assertTrue(h.lastMedia().outputEnabled)
+    }
+
+    @Test
+    fun reconnectInstrumentTearsDownExistingLinkAndStreamsAgain() = runTest {
+        val h = harness { client -> client.target = target }
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        h.transport.emitRoute(route())
+        h.pump()
+        assertTrue(h.engine.state.value.outputRunning)
+        assertEquals(1, h.output.sessions.size)
+
+        h.dispatch(ProjectionAction.ReconnectInstrument(canReconnect = true))
+        assertTrue(h.output.sessions[0].stopped)
+        assertFalse(h.engine.state.value.outputRunning)
+        assertTrue(h.transport.disconnects >= 1)
+        assertEquals(2, h.transport.connects.size)
+        assertEquals(Triple(target, true, false), h.transport.connects.last())
+
+        h.transport.emitRoute(route())
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertTrue(state.outputRunning)
+        assertEquals(2, h.output.sessions.size)
+        assertTrue(h.lastMedia().outputEnabled)
+    }
+
+    @Test
     fun clearLogsUserNameAndOnboardingPersist() = runTest {
         val h = harness()
         h.dispatch(ProjectionAction.RecordLog("第一条日志"))
