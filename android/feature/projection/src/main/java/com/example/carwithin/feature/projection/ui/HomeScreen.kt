@@ -137,13 +137,13 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     title = "车联组件",
                     content = ui.selectedHost?.title ?: "未检测到车联组件",
                     trailing = {
-                        if (hostStarted) {
-                            AppTextButton(
+                        when {
+                            state.carLifeStarting -> ProgressRing(size = 18.dp, strokeWidth = 2.dp)
+                            hostStarted -> AppTextButton(
                                 text = "前往控制台",
                                 onClick = { actions.selectTab(Screen.Console) },
                             )
-                        } else {
-                            Text(
+                            else -> Text(
                                 "未启动",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = OnSurfaceVariant,
@@ -161,10 +161,12 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     title = "连接配置",
                     content = ui.savedConnectionName ?: "未配置",
                     trailing = {
-                        if (configured) {
-                            AppTextButton(
-                                text = if (checking) "检测中" else "检测连接",
-                                enabled = !checking && ui.homeState != HomeConnectionState.CONNECTING,
+                        when {
+                            state.instrumentConnecting || checking ->
+                                ProgressRing(size = 18.dp, strokeWidth = 2.dp)
+                            configured -> AppTextButton(
+                                text = "检测连接",
+                                enabled = ui.homeState != HomeConnectionState.CONNECTING,
                                 onClick = {
                                     if (!ui.environment.wifiPermissionGranted ||
                                         !ui.environment.fineLocationGranted
@@ -175,8 +177,7 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                     }
                                 },
                             )
-                        } else {
-                            AppTextButton(
+                            else -> AppTextButton(
                                 text = "配置连接",
                                 onClick = { showConnectSheet = true },
                             )
@@ -185,28 +186,13 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 )
 
                 when (ui.homeState) {
-                    HomeConnectionState.CONNECTING -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ProgressRing(size = 18.dp, strokeWidth = 2.dp)
-                            Text(
-                                "正在连接车机…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        PrimaryButton(
-                            text = "连接中…",
-                            onClick = {},
-                            enabled = false,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            AppTextButton("取消连接", onClick = actions::cancelConnection)
-                        }
-                    }
+                    HomeConnectionState.CONNECTING,
+                    HomeConnectionState.CONNECTED,
+                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
+                        text = "快速停止",
+                        onClick = actions::quickStop,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     HomeConnectionState.FAILED -> {
                         Text(
                             state.lastError?.message ?: state.outputFailure ?: "请检查组件与权限",
@@ -219,12 +205,6 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    HomeConnectionState.CONNECTED,
-                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
-                        text = "快速停止",
-                        onClick = actions::quickStop,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     else -> PrimaryButton(
                         text = "快速启动",
                         onClick = actions::startCarLife,

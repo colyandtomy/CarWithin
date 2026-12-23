@@ -117,6 +117,10 @@ class LinkCoordinator(
         peers = emptyList()
         if (!apRoute) {
             transport.disconnect()
+            connecting = false
+            connectingTarget = null
+            connectingAutomatic = false
+            connectionText = "仪表未连接"
             listener.stateChanged()
             return
         }

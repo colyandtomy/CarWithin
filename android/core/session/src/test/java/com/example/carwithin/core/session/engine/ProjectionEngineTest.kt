@@ -948,6 +948,57 @@ class ProjectionEngineTest {
     }
 
     @Test
+    fun stoppingWhileHotspotConnectingCancelsConnectorAndIgnoresLateCallbacks() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
+        assertTrue(h.engine.state.value.hotspotState is HotspotState.Connecting)
+        assertTrue(h.engine.state.value.instrumentConnecting)
+        h.dispatch(ProjectionAction.StopCarLife)
+        h.dispatch(ProjectionAction.DisconnectInstrument)
+        h.dispatch(ProjectionAction.ResetHotspotState)
+        var state = h.engine.state.value
+        assertEquals(HotspotState.Idle, state.hotspotState)
+        assertEquals(1, h.hotspotConnector.disconnects)
+        assertFalse(state.instrumentConnecting)
+        // Late callbacks from the cancelled Wi-Fi request must not revive the connection.
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.hotspotConnector.emitConnectionFailed(credentials.ssid, "迟到的失败")
+        h.pump()
+        h.advance(1000)
+        state = h.engine.state.value
+        assertEquals(HotspotState.Idle, state.hotspotState)
+        assertFalse(state.connected)
+        assertFalse(state.connecting)
+    }
+
+    @Test
+    fun stoppingWhileP2pConnectingClearsConnectingFlagImmediately() = runTest {
+        val h = harness()
+        h.transport.emitStatus("正在连接仪表，请留意系统提示", connecting = true)
+        h.pump()
+        var state = h.engine.state.value
+        assertTrue(state.connecting)
+        assertTrue(state.instrumentConnecting)
+        h.dispatch(ProjectionAction.DisconnectInstrument)
+        state = h.engine.state.value
+        assertFalse(state.connecting)
+        assertFalse(state.instrumentConnecting)
+        assertTrue(h.transport.disconnects >= 1)
+    }
+
+    @Test
+    fun carLifeStartingIsTrueUntilNegotiated() = runTest {
+        val h = harness()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = false))
+        assertTrue(h.engine.state.value.carLifeRunning)
+        assertTrue(h.engine.state.value.carLifeStarting)
+        h.lastProtocol().callback.onVideoInit(1280, 720, 60)
+        h.pump()
+        assertFalse(h.engine.state.value.carLifeStarting)
+    }
+
+    @Test
     fun clearLogsUserNameAndOnboardingPersist() = runTest {
         val h = harness()
         h.dispatch(ProjectionAction.RecordLog("第一条日志"))

@@ -128,21 +128,16 @@ fun ConsoleScreen(
             // 操作按钮组
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (ui.homeState) {
-                    HomeConnectionState.CONNECTING -> PrimaryButton(
-                        text = "连接中…",
-                        onClick = {},
-                        enabled = false,
+                    HomeConnectionState.CONNECTING,
+                    HomeConnectionState.CONNECTED,
+                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
+                        text = "快速停止",
+                        onClick = actions::quickStop,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     HomeConnectionState.FAILED -> PrimaryButton(
                         text = "重试连接",
                         onClick = actions::retryConnection,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HomeConnectionState.CONNECTED,
-                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
-                        text = "快速停止",
-                        onClick = actions::quickStop,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     else -> PrimaryButton(

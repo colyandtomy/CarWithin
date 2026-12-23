@@ -253,9 +253,13 @@ class ProjectionEngine(
                     else current.copy(hotspotState = HotspotState.Connecting(ssid, hotspotConnectFromQr))
                 }
             }
-            override fun connected(ssid: String) = post { onHotspotWifiConnected(ssid) }
+            override fun connected(ssid: String) = post {
+                if (_state.value.hotspotState is HotspotState.Connecting) onHotspotWifiConnected(ssid)
+            }
             override fun connectionFailed(ssid: String, message: String) = post {
-                failHotspotConnect(message.ifBlank { "无法连接热点 $ssid" })
+                if (_state.value.hotspotState is HotspotState.Connecting) {
+                    failHotspotConnect(message.ifBlank { "无法连接热点 $ssid" })
+                }
             }
             override fun disconnected(ssid: String, reason: String) = post { onHotspotDisconnected(ssid, reason) }
             override fun log(message: String) = post { record(message) }
@@ -531,11 +535,17 @@ class ProjectionEngine(
     private fun disconnectInstrument() {
         publish { it.copy(testFinished = false, outputFailure = null) }
         val wasAp = linkCoordinator.apRoute
+        val hotspotConnecting = _state.value.hotspotState is HotspotState.Connecting
         linkCoordinator.disconnect()
-        if (wasAp) {
+        if (wasAp || hotspotConnecting) {
             hotspotRetryToken++
+            pendingHotspotRequest = null
+            hotspotRetries = 0
             deps.hotspotConnector.disconnect()
-            publish { it.copy(hotspotState = HotspotState.Idle) }
+            publish { current ->
+                if (current.hotspotState is HotspotState.Idle) current
+                else current.copy(hotspotState = HotspotState.Idle)
+            }
         }
     }
 
@@ -835,7 +845,7 @@ class ProjectionEngine(
     ) {
         autoOutput = false
         linkCoordinator.invalidateInspection()
-        if (_state.value.connecting) disconnectInstrument()
+        if (_state.value.instrumentConnecting) disconnectInstrument()
         val testPattern = _state.value.testPattern
         if (!testPattern) {
             stopOutput()

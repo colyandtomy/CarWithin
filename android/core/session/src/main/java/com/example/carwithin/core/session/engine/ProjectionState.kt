@@ -87,6 +87,10 @@ data class ProjectionState(
     val resolvedCanvasWidth: Int get() = canvas.resolvedWidth
     val resolvedCanvasHeight: Int get() = canvas.resolvedHeight
     val carLifeRunning: Boolean get() = input.isActive
+    val carLifeStarting: Boolean
+        get() = input is CarLifeState.Starting || input is CarLifeState.Connecting
+    val instrumentConnecting: Boolean
+        get() = connecting || hotspotState is HotspotState.Connecting
     val outputRunning: Boolean get() = output.isActive
     val testPattern: Boolean get() = output.isTestPattern
     val userName: String get() = settings.userName

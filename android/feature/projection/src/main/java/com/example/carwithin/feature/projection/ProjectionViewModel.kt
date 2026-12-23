@@ -278,8 +278,11 @@ class ProjectionViewModel(
     }
 
     override fun quickStop() {
+        scanAwaiting = false
+        lastScannedSsid = null
         dispatch(ProjectionAction.StopCarLife)
         dispatch(ProjectionAction.DisconnectInstrument)
+        dispatch(ProjectionAction.ResetHotspotState)
     }
 
     override fun cancelConnection() {
