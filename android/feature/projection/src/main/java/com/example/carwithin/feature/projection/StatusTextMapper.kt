@@ -73,6 +73,7 @@ object StatusTextMapper {
     fun hotspotItems(state: ProjectionState, model: InstrumentSpec): List<HotspotScanItem> {
         val networks = (state.hotspotState as? HotspotState.Scanned)?.networks ?: return emptyList()
         return networks
+            .filter { model.matches(it.ssid) }
             .sortedWith(
                 compareByDescending<WifiHotspot> { model.matches(it.ssid) }
                     .thenByDescending { it.rssi }

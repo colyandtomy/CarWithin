@@ -125,7 +125,7 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("扫描附近热点", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "选择光阳仪表热点后使用默认密码（${model.apPassword}）连接；其他网络同样使用该默认密码。",
+                                "仅显示名称匹配当前车型仪表的热点，选择后使用默认密码（${model.apPassword}）连接。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -176,7 +176,7 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         if (ui.session.hotspotState is HotspotState.Scanned) {
                             if (ui.hotspotNetworks.isEmpty() && !ui.hotspotScanning) {
                                 Text(
-                                    "未发现热点，请确认车机热点已开启后重新扫描。",
+                                    "未发现可能的仪表热点，请确认车机热点已开启后重新扫描。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )

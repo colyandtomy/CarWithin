@@ -237,9 +237,11 @@ class ProjectionEngine(
     init {
         deps.hotspotConnector.setListener(object : HotspotConnector.Listener {
             override fun hotspots(networks: List<WifiHotspot>) = post {
+                // 只保留名称符合当前车型仪表规则的热点，过滤普通 Wi-Fi
+                val candidates = networks.filter { spec.matches(it.ssid) }
                 publish { current ->
                     if (current.hotspotState is HotspotState.Scanning) {
-                        current.copy(hotspotState = HotspotState.Scanned(networks))
+                        current.copy(hotspotState = HotspotState.Scanned(candidates))
                     } else {
                         current
                     }

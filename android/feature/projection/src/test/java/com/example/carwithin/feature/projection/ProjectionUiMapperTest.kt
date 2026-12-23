@@ -173,11 +173,10 @@ class ProjectionUiMapperTest {
             )
         )
         val items = StatusTextMapper.hotspotItems(state, model)
-        assertEquals(2, items.size)
+        assertEquals(1, items.size)
         assertTrue(items[0].isInstrument)
         assertEquals("EASYCONN_5G-8F2A", items[0].network.ssid)
         assertEquals("-70 dBm（一般）", items[0].signalText)
-        assertFalse(items[1].isInstrument)
     }
 
     @Test fun logLinesSplitTimestampAndClassifyTone() {

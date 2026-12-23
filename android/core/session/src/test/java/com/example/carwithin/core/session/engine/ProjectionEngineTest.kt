@@ -874,7 +874,10 @@ class ProjectionEngineTest {
         )
         h.hotspotConnector.emitHotspots(networks)
         h.pump()
-        assertEquals(HotspotState.Scanned(networks), h.engine.state.value.hotspotState)
+        assertEquals(
+            HotspotState.Scanned(listOf(networks.first())),
+            h.engine.state.value.hotspotState,
+        )
     }
 
     @Test
