@@ -294,7 +294,7 @@ private fun StatusRow(
         // 固定操作槽位尺寸，避免在按钮与加载动画之间切换时行高和右侧内容位置跳动
         Box(
             Modifier.width(108.dp).height(44.dp),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.CenterEnd,
         ) {
             trailing()
         }
