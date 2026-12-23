@@ -352,7 +352,7 @@ class ProjectionEngine(
     private fun handleAction(action: ProjectionAction) {
         when (action) {
             is ProjectionAction.StartCarLife -> startCarLife(action)
-            ProjectionAction.StopCarLife -> inputController.stop()
+            ProjectionAction.StopCarLife -> stopCarLife()
             ProjectionAction.StartTestPattern -> startOutput(true)
             ProjectionAction.StopTestPattern -> {
                 if (!_state.value.testPattern) return
@@ -472,13 +472,29 @@ class ProjectionEngine(
         }
     }
 
+    /**
+     * Explicit start is unconditional: tear down any lingering session, output or failed link
+     * attempt first so other component states can never block a fresh start.
+     */
     private fun startCarLife(action: ProjectionAction.StartCarLife) {
         if (inputController.current != null) return
-        if (_state.value.testPattern) stopOutput()
+        if (_state.value.instrumentConnecting) disconnectInstrument()
+        stopOutput()
         deps.foreground.ensureRunning()
         autoOutput = action.withInstrument
         inputController.resetForStart()
-        publish { it.copy(lastError = null) }
+        publish { current ->
+            current.copy(
+                lastError = null,
+                outputFailure = null,
+                testFinished = false,
+                hotspotState = if (current.hotspotState is HotspotState.Failed) {
+                    HotspotState.Idle
+                } else {
+                    current.hotspotState
+                },
+            )
+        }
         val retryStarterRestart = action.host == CarLifeHostCatalog.BAIDU_CARLIFE &&
             deps.deviceInfo.manufacturer.equals("samsung", ignoreCase = true)
         inputController.start(action.host, retryStarterRestart)
@@ -494,6 +510,19 @@ class ProjectionEngine(
                 record("请手动打开系统车联组件或独立百度 CarLife+")
             } else {
                 emit(ProjectionEffect.LaunchCarLifeHost(action.host))
+            }
+        }
+    }
+
+    /** Explicit stop always stops output and input, even if only one side is still active. */
+    private fun stopCarLife() {
+        stopOutput()
+        inputController.stop()
+        publish { current ->
+            if (current.lastError == null && current.outputFailure == null) {
+                current
+            } else {
+                current.copy(lastError = null, outputFailure = null)
             }
         }
     }

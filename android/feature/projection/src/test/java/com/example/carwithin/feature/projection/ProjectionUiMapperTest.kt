@@ -13,6 +13,7 @@ import com.example.carwithin.core.session.input.CarLifeState
 import com.example.carwithin.core.session.link.HotspotState
 import com.example.carwithin.core.designsystem.component.LogTone
 import com.example.carwithin.core.model.connection.WifiHotspot
+import com.example.carwithin.core.model.error.ProjectionError
 import com.example.carwithin.core.session.link.LinkKind
 import com.example.carwithin.feature.projection.HomeConnectionState
 import com.example.carwithin.core.session.link.LinkState
@@ -192,6 +193,48 @@ class ProjectionUiMapperTest {
         assertEquals(LogTone.ERROR, lines[0].tone)
         assertEquals(LogTone.SUCCESS, lines[1].tone)
         assertEquals(LogTone.NORMAL, lines[2].tone)
+    }
+
+    @Test fun quickActionAlwaysOffersStartOrStopRegardlessOfErrors() {
+        assertFalse(StatusTextMapper.quickActionStop(ProjectionState()))
+        assertTrue(
+            StatusTextMapper.quickActionStop(
+                ProjectionState(input = CarLifeState.Starting(null, 1080 to 2400))
+            )
+        )
+        assertTrue(
+            StatusTextMapper.quickActionStop(
+                ProjectionState(input = CarLifeState.Streaming(1600 to 700, 30))
+            )
+        )
+        assertTrue(
+            StatusTextMapper.quickActionStop(
+                ProjectionState(link = LinkState.Connecting("正在连接仪表", null, true))
+            )
+        )
+        assertTrue(
+            StatusTextMapper.quickActionStop(
+                ProjectionState(hotspotState = HotspotState.Connecting("EASYCONN_5G-827265"))
+            )
+        )
+        assertTrue(
+            StatusTextMapper.quickActionStop(
+                ProjectionState(output = OutputState.Starting(OutputSource.CARLIFE, route()))
+            )
+        )
+        // 处于失败提示时，只要仍在运行就提供停止，否则提供启动，不会被“重试连接”替换。
+        val failedAndRunning = ProjectionState(
+            input = CarLifeState.Streaming(1600 to 700, 30),
+            lastError = ProjectionError.Input("请检查组件与权限"),
+            outputFailure = "请检查组件与权限",
+        )
+        assertTrue(StatusTextMapper.quickActionStop(failedAndRunning))
+        val failedIdle = ProjectionState(
+            input = CarLifeState.Failed(ProjectionError.Input("请检查组件与权限")),
+            lastError = ProjectionError.Input("请检查组件与权限"),
+            hotspotState = HotspotState.Failed("请检查组件与权限"),
+        )
+        assertFalse(StatusTextMapper.quickActionStop(failedIdle))
     }
 
     private fun route(): InstrumentRoute = InstrumentRoute(

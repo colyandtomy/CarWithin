@@ -1175,6 +1175,61 @@ class ProjectionEngineTest {
     }
 
     @Test
+    fun quickStartRecoversFromFailedSessionAndHotspotError() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        h.hotspotConnector.emitConnectionFailed(credentials.ssid, "无法连接热点")
+        h.pump()
+        assertEquals(HotspotState.Failed("无法连接热点", fromQr = false), h.engine.state.value.hotspotState)
+
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = false, canReconnect = false))
+        assertEquals(HotspotState.Idle, h.engine.state.value.hotspotState)
+        assertTrue(h.engine.state.value.carLifeRunning)
+        h.lastProtocol().callback.onVideoInit(4096, 720, 60)
+        h.pump()
+        var state = h.engine.state.value
+        assertTrue(state.input is CarLifeState.Failed)
+        assertNotNull(state.lastError)
+
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = false, canReconnect = false))
+        state = h.engine.state.value
+        assertEquals(2, h.protocols.protocols.size)
+        assertTrue(state.carLifeRunning)
+        assertNull(state.lastError)
+        assertNull(state.outputFailure)
+    }
+
+    @Test
+    fun explicitStartReplacesLingeringTestPatternOutput() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartTestPattern)
+        assertTrue(h.engine.state.value.testPattern)
+        val testSession = h.output.sessions.last()
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = false, canReconnect = false))
+        val state = h.engine.state.value
+        assertTrue(testSession.stopped)
+        assertFalse(state.testPattern)
+        assertTrue(state.carLifeRunning)
+    }
+
+    @Test
+    fun explicitStopStopsOutputEvenWithoutCarLifeInput() = runTest {
+        val h = harness()
+        h.transport.emitRoute(route())
+        h.pump()
+        h.dispatch(ProjectionAction.StartTestPattern)
+        assertTrue(h.engine.state.value.outputRunning)
+        assertTrue(h.output.sessions.isNotEmpty())
+        h.dispatch(ProjectionAction.StopCarLife)
+        val state = h.engine.state.value
+        assertFalse(state.outputRunning)
+        assertTrue(h.output.sessions.last().stopped)
+    }
+
+    @Test
     fun savedConnectionSnapshotSurvivesRestart() = runTest {
         val target = PeerTarget("EASYCONN_5G-ABC", "AA:BB:CC:DD:EE:FF")
         val h = harness { it.target = target }

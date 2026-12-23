@@ -268,15 +268,6 @@ class ProjectionViewModel(
         navigator.openTab(Screen.Console)
     }
 
-    override fun retryConnection() {
-        val state = client?.state?.value
-        if (state?.carLifeRunning == true) {
-            dispatch(ProjectionAction.ResumeOutput(environment.wifiPermissionGranted))
-        } else {
-            startCarLife()
-        }
-    }
-
     override fun reconnectInstrument() {
         val state = client?.state?.value ?: return
         if (state.carLifeRunning) {

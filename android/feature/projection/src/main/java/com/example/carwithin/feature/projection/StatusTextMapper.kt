@@ -55,6 +55,14 @@ object StatusTextMapper {
         }
     }
 
+    /**
+     * Whether the primary quick action should stop: any running output/CarLife session or
+     * an in-flight instrument connection counts as active, even if a stale error is present.
+     */
+    fun quickActionStop(state: ProjectionState): Boolean =
+        state.carLifeRunning || state.outputRunning || state.connecting ||
+            state.hotspotState is HotspotState.Connecting
+
     fun connectionBadge(state: ProjectionState): String = when {
         state.connecting || state.hotspotState is HotspotState.Connecting -> "连接中"
         state.connected -> "已连接"
