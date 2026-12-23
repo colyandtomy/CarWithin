@@ -86,9 +86,11 @@ class OutputSessionRunner(
                     }
                     val drawStartedNs = clock.elapsedNs()
                     val ptsUs = (now - began) * 1000
-                    val fresh = source.freshFrame()
-                    val accepted = source.draw(canvas, paint, stats.submitted) &&
-                        port.submit(frameBitmap, ptsUs, fresh)
+                    // freshFrame() must be read after draw(): the source flags a new frame while
+                    // drawing, and submitted() clears the flag once the frame has been queued.
+                    val drawn = source.draw(canvas, paint, stats.submitted)
+                    val fresh = drawn && source.freshFrame()
+                    val accepted = drawn && port.submit(frameBitmap, ptsUs, fresh)
                     if (accepted) {
                         val queuedNs = clock.elapsedNs()
                         val captured = source.captureStartedNs()

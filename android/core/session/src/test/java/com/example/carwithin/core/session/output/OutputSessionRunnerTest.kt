@@ -62,6 +62,7 @@ class OutputSessionRunnerTest {
         var closed = false
         var syncRequests = 0
         val submittedPts = mutableListOf<Long>()
+        val submittedChanged = mutableListOf<Boolean>()
         private val pending = ArrayDeque<EncodedFrame>()
         override fun start() {
             started = true
@@ -73,6 +74,7 @@ class OutputSessionRunnerTest {
 
         override fun submit(bitmap: Bitmap, ptsUs: Long, changed: Boolean): Boolean {
             submittedPts += ptsUs
+            submittedChanged += changed
             pending += EncodedFrame(byteArrayOf(0, 0, 0, 1, 0x65, 0x11), true, ptsUs)
             return true
         }
@@ -256,6 +258,50 @@ class OutputSessionRunnerTest {
         assertNull(listener.finishedReason)
         assertTrue(transport.closed)
         assertTrue(source.closed)
+    }
+
+    @Test
+    fun changedFlagComesFromFreshFrameDrawnInTheSameIteration() {
+        val clock = FakeClock()
+        val encoder = FakeEncoder()
+        val source = object : FrameSource {
+            private var fresh = false
+            var draws = 0
+            override fun draw(canvas: Canvas, paint: android.graphics.Paint, frame: Int): Boolean {
+                draws++
+                fresh = true
+                return true
+            }
+
+            override fun hasFreshFrame(): Boolean = true
+            override fun freshFrame(): Boolean = fresh
+            override fun submitted() {
+                fresh = false
+            }
+        }
+        lateinit var runner: OutputSessionRunner
+        runner = OutputSessionRunner(
+            transport = RecordingTransport(),
+            encoderFactory = EncoderFactory { _, _ -> encoder },
+            source = source,
+            profile = StreamProfile.kymcoH150(),
+            listener = RecordingListener(),
+            clock = clock,
+            bitmapFactory = { _, _ -> allocateDummyBitmap() },
+            canvasFactory = { Canvas() },
+            parkNanos = {
+                clock.advanceMs(1)
+                if (clock.elapsedMs() >= 300) runner.stop()
+            },
+        )
+        runner.run()
+
+        assertTrue(source.draws > 0)
+        assertTrue(encoder.submittedChanged.isNotEmpty())
+        assertTrue(
+            "every drawn frame must be submitted as changed, got ${encoder.submittedChanged}",
+            encoder.submittedChanged.all { it },
+        )
     }
 
     private fun allocateDummyBitmap(): Bitmap {
