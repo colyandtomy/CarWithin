@@ -40,6 +40,7 @@ class VideoFanout(
     val droppedFrames: Long get() = surfaceDecoder.dropped
     val needsKeyFrame: Boolean get() = surfaceDecoder.needsKeyFrame
 
+    @Synchronized
     fun attachPreview(surface: Surface?) = surfaceDecoder.attach(surface)
 
     /** Converts and fans out one frame. Returns true on the first complete key frame. */
@@ -109,7 +110,9 @@ class VideoFanout(
         decoder.feed(frame, 0, frame.size, ptsUs, width, height)
     }
 
+    @Synchronized
     override fun close() {
+        if (closed) return
         closed = true
         surfaceDecoder.closeCodec()
         instrumentDecoder?.release()

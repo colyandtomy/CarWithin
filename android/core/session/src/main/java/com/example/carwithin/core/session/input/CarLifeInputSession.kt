@@ -101,6 +101,7 @@ class CarLifeInputSession(
         link = protocolFactory.create(requestedWidth, requestedHeight, fps, this).also { it.configure(host) }
     }
 
+    @Synchronized
     fun attach(surface: Surface?) {
         if (!closed) media.attachPreview(surface)
     }
