@@ -49,6 +49,15 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     val state = ui.session
     val model = ui.model
     val colors = MaterialTheme.colorScheme
+    val lastErrorMessage = state.lastError?.message
+    val statusMessage = when {
+        lastErrorMessage != null -> lastErrorMessage
+        ui.hotspotError != null -> ui.hotspotError
+        state.outputFailure != null -> state.outputFailure
+        !state.connected && !state.connecting ->
+            state.connectionText.takeIf { it.isNotBlank() && it != "仪表未连接" }
+        else -> null
+    }
 
     LaunchedEffect(Unit) {
         actions.refreshEnvironment()
@@ -97,6 +106,13 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         if (ui.savedConnectionName != null) {
                             StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
                         }
+                    }
+                    if (statusMessage != null) {
+                        Text(
+                            statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Error,
+                        )
                     }
                     if (ui.savedConnectionName == null) {
                         Text(

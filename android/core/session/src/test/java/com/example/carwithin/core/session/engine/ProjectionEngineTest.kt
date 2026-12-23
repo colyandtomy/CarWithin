@@ -1230,6 +1230,71 @@ class ProjectionEngineTest {
     }
 
     @Test
+    fun staleP2pConnectingTimesOutAndClearsConnectingState() = runTest {
+        val h = harness()
+        h.transport.emitStatus("正在连接仪表，请留意系统提示", connecting = true)
+        h.pump()
+        assertTrue(h.engine.state.value.connecting)
+
+        h.advance(35_000)
+        val state = h.engine.state.value
+        assertFalse(state.connecting)
+        val error = state.lastError
+        assertTrue(error is ProjectionError.Connection)
+        assertTrue(error?.message.orEmpty().contains("超时"))
+        assertTrue(h.transport.disconnects >= 1)
+        assertTrue(h.logs().any { it.contains("连接仪表超时") })
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("超时") })
+    }
+
+    @Test
+    fun completedP2pConnectionCancelsTimeoutWatchdog() = runTest {
+        val h = harness()
+        h.transport.emitStatus("正在连接仪表，请留意系统提示", connecting = true)
+        h.pump()
+        h.advance(10_000)
+        h.transport.emitRoute(route())
+        h.pump()
+        assertTrue(h.engine.state.value.connected)
+
+        h.advance(60_000)
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertFalse(state.connecting)
+        assertNull(state.lastError)
+    }
+
+    @Test
+    fun hotspotConnectThatNeverCompletesTimesOut() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        assertTrue(h.engine.state.value.hotspotState is HotspotState.Connecting)
+        val beforeDisconnect = h.hotspotConnector.disconnects
+
+        h.advance(30_000)
+        val state = h.engine.state.value
+        val failed = state.hotspotState as HotspotState.Failed
+        assertTrue(failed.message.contains("超时"))
+        assertFalse(state.instrumentConnecting)
+        assertTrue(h.hotspotConnector.disconnects > beforeDisconnect)
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("超时") })
+    }
+
+    @Test
+    fun hotspotGatewayWaitHasItsOwnTimeoutMessage() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        h.advance(5_000)
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        repeat(30) { h.advance(500) }
+        val failed = h.engine.state.value.hotspotState as HotspotState.Failed
+        assertTrue(failed.message.contains("未检测到仪表网关"))
+    }
+
+    @Test
     fun savedConnectionSnapshotSurvivesRestart() = runTest {
         val target = PeerTarget("EASYCONN_5G-ABC", "AA:BB:CC:DD:EE:FF")
         val h = harness { it.target = target }

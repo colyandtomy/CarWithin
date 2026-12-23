@@ -199,7 +199,10 @@ class AndroidP2pTransport(
         })
         main.postDelayed({
             if (!current(gen) || !connecting) return@postDelayed
-            if (requestedConnection && ready()) manager?.cancelConnect(channel, null)
+            if (requestedConnection && ready()) {
+                // 系统连接取消可能抛错；无论清理是否成功都必须退出连接中状态。
+                runCatching { manager?.cancelConnect(channel, null) }
+            }
             fail("P2P 连接超时，请检查仪表是否可连接后重试")
         }, 30_000)
     }
@@ -353,16 +356,18 @@ class AndroidP2pTransport(
         fail("已断开 P2P")
         val gen = generation
         if (previous != null && ready()) {
-            if (pending) manager?.cancelConnect(channel, null)
-            manager?.requestGroupInfo(channel, WifiP2pManager.GroupInfoListener { group ->
-                if (!current(gen) || target != null || group == null || group.isGroupOwner) {
-                    return@GroupInfoListener
-                }
-                val owner = group.owner ?: return@GroupInfoListener
-                if (previous.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)) {
-                    manager?.removeGroup(channel, null)
-                }
-            })
+            runCatching {
+                if (pending) manager?.cancelConnect(channel, null)
+                manager?.requestGroupInfo(channel, WifiP2pManager.GroupInfoListener { group ->
+                    if (!current(gen) || target != null || group == null || group.isGroupOwner) {
+                        return@GroupInfoListener
+                    }
+                    val owner = group.owner ?: return@GroupInfoListener
+                    if (previous.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)) {
+                        manager?.removeGroup(channel, null)
+                    }
+                })
+            }
         }
     }
 

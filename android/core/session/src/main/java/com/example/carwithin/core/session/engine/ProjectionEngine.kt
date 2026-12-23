@@ -139,6 +139,9 @@ class ProjectionEngine(
     private var hotspotConnectSsid: String? = null
     private var hotspotRetryToken = 0
     private var hotspotRetries = 0
+    private var linkWatchdogToken = 0
+    private var linkWatchdogArmed = false
+    private var hotspotWatchdogToken = 0
 
     private sealed interface PendingHotspot {
         data object Scan : PendingHotspot
@@ -163,6 +166,11 @@ class ProjectionEngine(
                     current.copy(
                         testFinished = false,
                         outputText = nextOutputText ?: current.outputText,
+                        lastError = if (next != null && current.lastError is ProjectionError.Connection) {
+                            null
+                        } else {
+                            current.lastError
+                        },
                     )
                 }
                 if (next != null && autoOutput) startOutput(false)
@@ -323,6 +331,63 @@ class ProjectionEngine(
             phase = phaseOf(withSaved),
         )
         _state.value = withLink
+        updateLinkWatchdog()
+    }
+
+    /** Guards against platform callbacks that never resolve, keeping "连接中" from sticking forever. */
+    private fun updateLinkWatchdog() {
+        val connecting = linkCoordinator.connecting
+        if (connecting && !linkWatchdogArmed) {
+            linkWatchdogArmed = true
+            val token = ++linkWatchdogToken
+            deps.scheduler.postDelayed(LINK_CONNECT_TIMEOUT_MS) {
+                post { onLinkConnectTimeout(token) }
+            }
+        } else if (!connecting && linkWatchdogArmed) {
+            linkWatchdogArmed = false
+            linkWatchdogToken++
+        }
+    }
+
+    private fun onLinkConnectTimeout(token: Int) {
+        if (token != linkWatchdogToken || !linkCoordinator.connecting) return
+        linkWatchdogArmed = false
+        linkWatchdogToken++
+        val message = "连接仪表超时，已取消本次连接，请检查仪表后重试"
+        linkCoordinator.disconnect()
+        record(message)
+        publish { it.copy(lastError = ProjectionError.Connection(message)) }
+        emit(ProjectionEffect.ShowToast(message))
+    }
+
+    private fun armHotspotWatchdog(ssid: String, timeoutMs: Long) {
+        val token = ++hotspotWatchdogToken
+        deps.scheduler.postDelayed(timeoutMs) {
+            post { onHotspotConnectTimeout(token, ssid) }
+        }
+    }
+
+    private fun cancelHotspotWatchdog() {
+        hotspotWatchdogToken++
+    }
+
+    private fun onHotspotConnectTimeout(token: Int, ssid: String) {
+        if (token != hotspotWatchdogToken) return
+        val current = _state.value.hotspotState
+        if (current !is HotspotState.Connecting || current.ssid != ssid) return
+        cancelHotspotWatchdog()
+        deps.hotspotConnector.disconnect()
+        failHotspotConnect("连接热点 $ssid 超时，请确认热点已开启后重试")
+    }
+
+    private fun clearConnectionError() {
+        publish { current ->
+            if (current.lastError is ProjectionError.Connection) {
+                current.copy(lastError = null)
+            } else {
+                current
+            }
+        }
     }
 
     private fun phaseOf(state: ProjectionState): SessionPhase = when {
@@ -372,10 +437,18 @@ class ProjectionEngine(
             }
             ProjectionAction.ScanPeers -> requestScan()
             is ProjectionAction.InspectConnections -> requestInspect(action)
-            is ProjectionAction.ConnectPeer -> linkCoordinator.connect(action.device)
-            is ProjectionAction.ReusePeer -> linkCoordinator.reusePeer(action.target)
-            is ProjectionAction.ConnectHotspot ->
+            is ProjectionAction.ConnectPeer -> {
+                clearConnectionError()
+                linkCoordinator.connect(action.device)
+            }
+            is ProjectionAction.ReusePeer -> {
+                clearConnectionError()
+                linkCoordinator.reusePeer(action.target)
+            }
+            is ProjectionAction.ConnectHotspot -> {
+                clearConnectionError()
                 linkCoordinator.connectInstrumentAp(action.expected, action.gateway)
+            }
             ProjectionAction.ScanHotspots -> startHotspotScan()
             is ProjectionAction.ConnectHotspotCredentials -> connectHotspotCredentials(action)
             is ProjectionAction.HotspotPermissionResult -> handleHotspotPermissionResult(action)
@@ -580,12 +653,19 @@ class ProjectionEngine(
     }
 
     private fun disconnectInstrument() {
-        publish { it.copy(testFinished = false, outputFailure = null) }
+        publish {
+            it.copy(
+                testFinished = false,
+                outputFailure = null,
+                lastError = if (it.lastError is ProjectionError.Connection) null else it.lastError,
+            )
+        }
         val wasAp = linkCoordinator.apRoute
         val hotspotConnecting = _state.value.hotspotState is HotspotState.Connecting
         linkCoordinator.disconnect()
         if (wasAp || hotspotConnecting) {
             hotspotRetryToken++
+            cancelHotspotWatchdog()
             pendingHotspotRequest = null
             hotspotRetries = 0
             deps.hotspotConnector.disconnect()
@@ -621,6 +701,7 @@ class ProjectionEngine(
             return
         }
         pendingHotspotRequest = null
+        clearConnectionError()
         beginHotspotConnect(action.credentials, action.fromQr)
     }
 
@@ -656,6 +737,7 @@ class ProjectionEngine(
     private fun resetHotspotState() {
         pendingHotspotRequest = null
         hotspotRetryToken++
+        cancelHotspotWatchdog()
         hotspotRetries = 0
         publish { current ->
             if (current.hotspotState is HotspotState.Idle) current
@@ -679,6 +761,7 @@ class ProjectionEngine(
         deps.hotspotConnector.disconnect()
         record("正在连接热点 ${credentials.ssid}")
         publish { it.copy(hotspotState = HotspotState.Connecting(credentials.ssid, fromQr)) }
+        armHotspotWatchdog(credentials.ssid, HOTSPOT_CONNECT_TIMEOUT_MS)
         deps.hotspotConnector.connect(credentials)
     }
 
@@ -691,6 +774,8 @@ class ProjectionEngine(
         hotspotRetries = 0
         hotspotConnectSsid = ssid
         val token = ++hotspotRetryToken
+        // Wi-Fi 已加入，改由网关等待超时约束后续阶段，避免整段连接 watchdog 过早触发。
+        armHotspotWatchdog(ssid, HOTSPOT_GATEWAY_TIMEOUT_MS)
         record("已连接 Wi-Fi 热点 $ssid，等待仪表网关")
         awaitHotspotGateway(ssid, token)
     }
@@ -701,7 +786,13 @@ class ProjectionEngine(
         if (ap != null) {
             linkCoordinator.connectInstrumentAp(ap)
             if (linkCoordinator.apRoute && linkCoordinator.route != null) {
-                publish { it.copy(hotspotState = HotspotState.Idle) }
+                cancelHotspotWatchdog()
+                publish {
+                    it.copy(
+                        hotspotState = HotspotState.Idle,
+                        lastError = if (it.lastError is ProjectionError.Connection) null else it.lastError,
+                    )
+                }
                 record("已连接仪表热点 · ${ap.label}")
                 emit(ProjectionEffect.ShowToast("已连接仪表热点 · ${ap.ssid ?: ssid}"))
             } else {
@@ -722,6 +813,7 @@ class ProjectionEngine(
 
     private fun failHotspotConnect(message: String) {
         hotspotRetryToken++
+        cancelHotspotWatchdog()
         record(message)
         publish { it.copy(hotspotState = HotspotState.Failed(message, hotspotConnectFromQr)) }
         emit(ProjectionEffect.ShowToast(message))
@@ -729,6 +821,7 @@ class ProjectionEngine(
 
     private fun onHotspotDisconnected(ssid: String, reason: String) {
         if (!linkCoordinator.apRoute && _state.value.hotspotState !is HotspotState.Connecting) return
+        cancelHotspotWatchdog()
         val detail = reason.takeIf { it.isNotBlank() }?.let { "热点连接已断开 · $it" } ?: "热点连接已断开"
         record("Wi-Fi 热点 $ssid 已断开")
         if (linkCoordinator.apRoute) {
@@ -924,5 +1017,8 @@ class ProjectionEngine(
     private companion object {
         const val HOTSPOT_RETRY_MS = 500L
         const val MAX_HOTSPOT_RETRIES = 24
+        const val LINK_CONNECT_TIMEOUT_MS = 35_000L
+        const val HOTSPOT_CONNECT_TIMEOUT_MS = 30_000L
+        const val HOTSPOT_GATEWAY_TIMEOUT_MS = 15_000L
     }
 }
