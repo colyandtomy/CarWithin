@@ -51,6 +51,8 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
         val ssid = visible?.ssid?.removeSurrounding("\"")?.takeUnless { it == UNKNOWN_SSID || it.isBlank() }
         val bssid = visible?.bssid
         val address = gateway.hostAddress ?: return null
+        // Do not report an unrelated station network (home/office Wi-Fi) as the instrument hotspot.
+        if (!spec.acceptsHotspot(ssid, address, address)) return null
         val identityValid = hotspotIdentity(ssid, bssid, address) != null
         val peer = if (identityValid) {
             runCatching { PeerTarget(ssid!!, bssid!!) }.getOrNull()
