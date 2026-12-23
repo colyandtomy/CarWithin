@@ -2,10 +2,13 @@ package com.example.carwithin.core.platform.hotspot
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.util.Log
 import com.example.carwithin.core.model.connection.PeerTarget
 import com.example.carwithin.core.model.connection.hotspotIdentity
 import com.example.carwithin.core.model.instrument.InstrumentSpec
@@ -20,7 +23,7 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
     override fun current(spec: InstrumentSpec): HotspotInfo? {
         if (!spec.supportsAp) return null
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        val wifi = cm.allNetworks.mapNotNull { network ->
+        val candidates = cm.allNetworks.mapNotNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
             if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
@@ -29,14 +32,29 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
             val link = cm.getLinkProperties(network) ?: return@mapNotNull null
             val iface = link.interfaceName ?: return@mapNotNull null
             if (iface.contains("p2p", ignoreCase = true)) return@mapNotNull null
-            Triple(network, caps, link)
+            Candidate(network, caps, link)
         }
-        // A global WifiInfo cannot identify one of several simultaneous station networks.
-        val (network, caps, link) = wifi.singleOrNull() ?: return null
-        val gateway = link.routes.firstNotNullOfOrNull {
-            if (it.isDefaultRoute) it.gateway as? Inet4Address else null
-        } ?: return null
+        if (candidates.isEmpty()) return null
+        // WifiNetworkSpecifier may keep an existing station connection alongside the requested
+        // hotspot, so multiple Wi-Fi networks can coexist. Prefer the process-bound network.
+        val bound = runCatching { cm.boundNetworkForProcess }.getOrNull()
+        val ordered = candidates.sortedByDescending { it.network == bound }
+        for (candidate in ordered) {
+            val hotspot = resolve(candidate, spec)
+            if (hotspot != null) {
+                Log.d(TAG, "hotspot=${hotspot.ssid} gateway=${hotspot.gateway} iface=${candidate.link.interfaceName}")
+                return hotspot
+            }
+        }
+        Log.d(TAG, "no instrument hotspot among ${candidates.size} Wi-Fi network(s), bound=$bound")
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolve(candidate: Candidate, spec: InstrumentSpec): HotspotInfo? {
+        val (network, caps, link) = candidate
         val local = link.linkAddresses.firstNotNullOfOrNull { it.address as? Inet4Address } ?: return null
+        val gateway = resolveGateway(link, local) ?: return null
         if (!gateway.isSiteLocalAddress || !local.isSiteLocalAddress || gateway == local) return null
         val info = if (Build.VERSION.SDK_INT >= 29) caps.transportInfo as? WifiInfo else null
         val visible = if (info?.ssid != null && info.ssid != UNKNOWN_SSID) info else
@@ -61,7 +79,33 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
         return HotspotInfo(route, ssid, bssid, address)
     }
 
+    @Suppress("DEPRECATION")
+    private fun resolveGateway(link: LinkProperties, local: Inet4Address): Inet4Address? {
+        val routes = link.routes
+        // Standard station connection: default route carries the DHCP gateway.
+        val defaultRouteGateway = routes.firstNotNullOfOrNull {
+            if (it.isDefaultRoute) it.gateway as? Inet4Address else null
+        }
+        if (defaultRouteGateway != null) return defaultRouteGateway
+        // Local-only links created by WifiNetworkSpecifier may lack a default route; use any
+        // explicit route gateway first.
+        val routeGateway = routes.firstNotNullOfOrNull { it.gateway as? Inet4Address }
+        if (routeGateway != null) return routeGateway
+        // Last resort: derive the gateway from the phone's own subnet (e.g. x.x.x.1).
+        val linkAddress = link.linkAddresses.firstOrNull { it.address === local }
+            ?: link.linkAddresses.firstOrNull { it.address is Inet4Address }
+            ?: return null
+        return HotspotGateway.fromSubnet(local, linkAddress.prefixLength)
+    }
+
+    private data class Candidate(
+        val network: Network,
+        val caps: NetworkCapabilities,
+        val link: LinkProperties,
+    )
+
     private companion object {
         const val UNKNOWN_SSID = "<unknown ssid>"
+        const val TAG = "CarWithinHotspot"
     }
 }

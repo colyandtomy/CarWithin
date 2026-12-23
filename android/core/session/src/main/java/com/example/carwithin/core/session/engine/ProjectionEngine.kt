@@ -891,6 +891,6 @@ class ProjectionEngine(
 
     private companion object {
         const val HOTSPOT_RETRY_MS = 500L
-        const val MAX_HOTSPOT_RETRIES = 12
+        const val MAX_HOTSPOT_RETRIES = 24
     }
 }
