@@ -142,14 +142,38 @@ class AndroidP2pTransport(
         scanning = true
         val gen = ++generation
         if (route == null) listener?.connectionStatus("正在扫描 P2P 设备…", false)
+        requestDiscovery(gen, 0)
+    }
+
+    private fun requestDiscovery(gen: Int, attempt: Int) {
+        if (!current(gen) || !scanning) return
         val m = manager ?: return
+        if (attempt > 0) {
+            // A failed connection can leave the system P2P stack briefly busy/stuck in a
+            // negotiation state. Clear stale requests before retrying discovery so the
+            // previously failed device can be discovered again.
+            runCatching { m.stopPeerDiscovery(channel, null) }
+            runCatching { m.cancelConnect(channel, null) }
+        }
         m.discoverPeers(channel, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                if (current(gen)) refreshPeers()
+                if (!current(gen)) return
+                refreshPeers()
+                schedulePeerPolling(gen, 0)
             }
 
             override fun onFailure(reason: Int) {
                 if (!current(gen)) return
+                if (attempt < DISCOVERY_RETRY_ATTEMPTS &&
+                    (reason == WifiP2pManager.BUSY || reason == WifiP2pManager.ERROR)
+                ) {
+                    listener?.log("重新发起 P2P 扫描（第 ${attempt + 2} 次）")
+                    main.postDelayed({
+                        if (current(gen)) requestDiscovery(gen, attempt + 1)
+                    }, DISCOVERY_RETRY_MS)
+                    return
+                }
+                scanning = false
                 val message = "P2P 扫描失败（$reason），请检查 Wi-Fi 和定位开关"
                 listener?.log(message)
                 if (!connecting && route == null) {
@@ -158,6 +182,21 @@ class AndroidP2pTransport(
                 }
             }
         })
+    }
+
+    /**
+     * Periodic peer-list refresh while discovery is active. Some devices drop the final
+     * PEERS_CHANGED broadcast after a failed/aborted connection; polling guarantees the
+     * previously failed peer (and other nearby devices) still reach the UI.
+     */
+    private fun schedulePeerPolling(gen: Int, attempt: Int) {
+        if (attempt >= PEER_POLL_ATTEMPTS) return
+        main.postDelayed({
+            if (current(gen) && scanning && !connecting && route == null) {
+                refreshPeers()
+                schedulePeerPolling(gen, attempt + 1)
+            }
+        }, PEER_POLL_MS)
     }
 
     private fun refreshPeers() {
@@ -302,8 +341,9 @@ class AndroidP2pTransport(
     private fun isCancelledGroup(group: WifiP2pGroup, cancelled: PeerTarget?): Boolean {
         if (cancelled == null) return false
         if (group.isGroupOwner) return true
-        val owner = group.owner ?: return false
-        return cancelled.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)
+        val owner = group.owner ?: return true
+        return cancelled.mac().equals(owner.deviceAddress, ignoreCase = true) ||
+            cancelled.matchesOwner(owner.deviceName, group.networkName, owner.deviceAddress)
     }
 
     private fun updateStatus(message: String) {
@@ -429,6 +469,7 @@ class AndroidP2pTransport(
     private fun startCleanup(target: PeerTarget, cancelPending: Boolean) {
         val token = ++cleanupToken
         cleanupTarget = target
+        listener?.log("正在清理失败或取消连接残留的 P2P 状态")
         if (cancelPending) runCatching { manager?.cancelConnect(channel, null) }
         scheduleCleanupCheck(token, target, 0, 0L)
         // Platform callbacks can be dropped (for example while Wi-Fi is turning off); never
@@ -464,14 +505,14 @@ class AndroidP2pTransport(
                 }
                 return@GroupInfoListener
             }
-            if (!isCancelledGroup(group, target)) {
-                finishCleanup(token)
-                return@GroupInfoListener
-            }
+            // A connect attempt only starts when no group exists, so any group present while
+            // cleaning up its failure/cancel belongs to that attempt even if the owner info is
+            // incomplete or differs (for example after a WPS/password failure).
             if (attempt >= CLEANUP_MAX_REMOVE_ATTEMPTS) {
                 finishCleanup(token)
                 return@GroupInfoListener
             }
+            if (attempt == 0) listener?.log("正在移除残留的 P2P 分组")
             runCatching { m.removeGroup(ch, null) }
             scheduleCleanupCheck(token, target, attempt + 1, CLEANUP_POLL_MS)
         })
@@ -546,5 +587,9 @@ class AndroidP2pTransport(
         const val CLEANUP_REJOIN_RETRIES = 4
         const val CLEANUP_TIMEOUT_MS = 4_000L
         const val RECENT_CANCEL_WINDOW_MS = 10_000L
+        const val DISCOVERY_RETRY_ATTEMPTS = 4
+        const val DISCOVERY_RETRY_MS = 600L
+        const val PEER_POLL_MS = 1_000L
+        const val PEER_POLL_ATTEMPTS = 6
     }
 }
