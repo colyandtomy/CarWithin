@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -290,7 +291,13 @@ private fun StatusRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        trailing()
+        // 固定操作槽位尺寸，避免在按钮与加载动画之间切换时行高和右侧内容位置跳动
+        Box(
+            Modifier.width(108.dp).height(44.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            trailing()
+        }
     }
 }
 
