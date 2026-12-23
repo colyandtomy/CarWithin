@@ -173,6 +173,13 @@ class ProjectionEngine(
                         } else {
                             current.lastError
                         },
+                        // 新的 P2P 连接成功后，上一次失败的热点/扫码连接提示已过期，必须清除，
+                        // 否则主页会一直显示“未检测到仪表网关”等旧错误。
+                        hotspotState = if (next != null && current.hotspotState is HotspotState.Failed) {
+                            HotspotState.Idle
+                        } else {
+                            current.hotspotState
+                        },
                     )
                 }
                 if (next != null && previous != next) {

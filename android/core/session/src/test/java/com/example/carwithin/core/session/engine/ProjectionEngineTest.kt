@@ -1339,6 +1339,25 @@ class ProjectionEngineTest {
     }
 
     @Test
+    fun successfulP2pConnectionClearsStaleHotspotFailureFromEarlierScan() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("DIRECT-go-EASYCONN_5G-827265", "12345678")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
+        h.advance(5_000)
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        repeat(30) { h.advance(500) }
+        assertTrue(h.engine.state.value.hotspotState is HotspotState.Failed)
+
+        h.transport.emitRoute(route())
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(HotspotState.Idle, state.hotspotState)
+        assertNull(state.lastError)
+    }
+
+    @Test
     fun hotspotGatewayWaitHasItsOwnTimeoutMessage() = runTest {
         val h = harness()
         val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
