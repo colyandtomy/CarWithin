@@ -28,6 +28,7 @@ class LinkCoordinator(
         fun log(message: String)
         fun stateChanged()
         fun p2pRouteChanged(previous: InstrumentRoute?, next: InstrumentRoute?)
+        fun connectionError(message: String)
         fun hotspotConnected()
         fun stopOutput()
     }
@@ -58,6 +59,9 @@ class LinkCoordinator(
             }
 
             override fun route(next: InstrumentRoute?) = post { handleRoute(next) }
+            override fun failure(message: String) = post {
+                if (!apRoute) listener.connectionError(message)
+            }
             override fun connectionStatus(message: String, connecting: Boolean) = post {
                 if (apRoute) return@post
                 connectionText = message
@@ -102,6 +106,12 @@ class LinkCoordinator(
             !spec.matchesP2p(peer.name(), showAll())
         ) return
         transport.connect(peer, false, true)
+    }
+
+    fun connectSavedTarget(target: PeerTarget) {
+        if (!spec.supportsPeer || route != null || connecting) return
+        if (!spec.matchesP2p(target.name(), showAll())) return
+        transport.connect(target, false)
     }
 
     fun automaticConnect(target: PeerTarget) {

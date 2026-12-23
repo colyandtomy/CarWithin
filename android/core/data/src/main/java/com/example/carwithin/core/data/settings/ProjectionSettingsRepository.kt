@@ -57,8 +57,16 @@ class ProjectionSettingsRepository(private val store: KeyValueStore) : Projectio
     override fun rememberHotspot(spec: InstrumentSpec, identity: String) =
         store.putString(SettingsKeys.hotspot(spec.id), identity)
 
-    override fun forgetHotspot(spec: InstrumentSpec) =
+    override fun rememberedHotspotPassword(spec: InstrumentSpec): String? =
+        store.getString(SettingsKeys.hotspotPassword(spec.id))
+
+    override fun rememberHotspotPassword(spec: InstrumentSpec, password: String?) =
+        store.putString(SettingsKeys.hotspotPassword(spec.id), password)
+
+    override fun forgetHotspot(spec: InstrumentSpec) {
         store.putString(SettingsKeys.hotspot(spec.id), null)
+        store.putString(SettingsKeys.hotspotPassword(spec.id), null)
+    }
 
     override fun gateway(spec: InstrumentSpec): String? = store.getString(SettingsKeys.gateway(spec.id))
 

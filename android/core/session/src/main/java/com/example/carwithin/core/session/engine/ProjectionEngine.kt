@@ -135,8 +135,10 @@ class ProjectionEngine(
     private var nextOutputToken = 0L
     private var shutdownStarted = false
     private var pendingHotspotRequest: PendingHotspot? = null
+    private var pendingSavedConnect = false
     private var hotspotConnectFromQr = false
     private var hotspotConnectSsid: String? = null
+    private var hotspotConnectPassword: String? = null
     private var hotspotRetryToken = 0
     private var hotspotRetries = 0
     private var linkWatchdogToken = 0
@@ -173,10 +175,32 @@ class ProjectionEngine(
                         },
                     )
                 }
+                if (next != null && previous != next) {
+                    emit(ProjectionEffect.ShowToast("已连接仪表 · ${next.target.name()}"))
+                }
                 if (next != null && autoOutput) startOutput(false)
             }
 
+            override fun connectionError(message: String) {
+                record(message)
+                emit(ProjectionEffect.ShowToast(message))
+            }
+
             override fun hotspotConnected() {
+                cancelHotspotWatchdog()
+                hotspotConnectPassword?.let { password ->
+                    deps.settings.rememberHotspotPassword(spec, password)
+                    hotspotConnectPassword = null
+                }
+                val selected = linkCoordinator.selectedAp
+                publish { current ->
+                    current.copy(
+                        hotspotState = HotspotState.Idle,
+                        lastError = if (current.lastError is ProjectionError.Connection) null else current.lastError,
+                    )
+                }
+                record("已连接仪表热点 · ${selected?.label ?: hotspotConnectSsid.orEmpty()}")
+                emit(ProjectionEffect.ShowToast("已连接仪表热点 · ${selected?.ssid ?: hotspotConnectSsid.orEmpty()}"))
                 if (autoOutput) startOutput(false)
             }
 
@@ -454,6 +478,8 @@ class ProjectionEngine(
             is ProjectionAction.HotspotPermissionResult -> handleHotspotPermissionResult(action)
             ProjectionAction.ResetHotspotState -> resetHotspotState()
             ProjectionAction.DisconnectInstrument -> disconnectInstrument()
+            ProjectionAction.ConnectSavedConnection -> connectSavedConnection()
+            ProjectionAction.ForgetSavedConnection -> forgetSavedConnection()
             is ProjectionAction.ReconnectInstrument -> reconnectInstrument(action)
             is ProjectionAction.SetShowAllP2pDevices -> {
                 deps.settings.setShowAllP2pDevices(action.enabled)
@@ -601,6 +627,7 @@ class ProjectionEngine(
     }
 
     private fun requestScan() {
+        pendingSavedConnect = false
         if (!spec.supportsPeer || linkCoordinator.route != null || _state.value.connecting) return
         if (!deps.permissions.hasWifiPermission()) {
             emit(ProjectionEffect.RequestWifiPermission(checkOnly = false))
@@ -627,6 +654,9 @@ class ProjectionEngine(
             publish { it.copy(wifiPermissionDenied = false) }
             if (action.checkOnly) {
                 linkCoordinator.inspectConnections()
+            } else if (pendingSavedConnect) {
+                pendingSavedConnect = false
+                connectSavedConnection()
             } else {
                 if (!spec.supportsPeer || linkCoordinator.route != null || _state.value.connecting) return
                 linkCoordinator.scan()
@@ -652,7 +682,100 @@ class ProjectionEngine(
         }
     }
 
+    /**
+     * Reconnects the saved instrument link without re-scanning:
+     * P2P uses the remembered target, hotspot joins the saved SSID with its saved password
+     * (or reuses the current matching Wi-Fi registration when already joined).
+     */
+    private fun connectSavedConnection() {
+        val current = _state.value
+        if (current.connected || current.instrumentConnecting) return
+        clearConnectionError()
+        val target = deps.settings.targetFor(spec)
+        if (target != null) {
+            if (!spec.supportsPeer || !spec.matchesP2p(target.name(), current.settings.showAllP2pDevices)) {
+                emit(ProjectionEffect.ShowToast("已保存的连接与当前仪表不匹配，请重新扫描连接"))
+                return
+            }
+            if (!deps.permissions.hasWifiPermission()) {
+                pendingSavedConnect = true
+                emit(ProjectionEffect.RequestWifiPermission(checkOnly = false))
+                return
+            }
+            pendingSavedConnect = false
+            record("正在重连已保存的仪表 · ${target.name()}")
+            linkCoordinator.connectSavedTarget(target)
+            return
+        }
+        val identity = deps.settings.rememberedHotspot(spec) ?: run {
+            emit(ProjectionEffect.ShowToast("尚未保存连接信息"))
+            return
+        }
+        val ssid = identity.substringBefore("/")
+        if (!spec.supportsAp || ssid.isBlank()) {
+            emit(ProjectionEffect.ShowToast("已保存的连接信息不可用，请重新扫描连接"))
+            return
+        }
+        val credentials = HotspotCredentials(
+            ssid = ssid,
+            password = deps.settings.rememberedHotspotPassword(spec) ?: spec.apPassword,
+        )
+        if (!hotspotPermissionsGranted()) {
+            pendingHotspotRequest = PendingHotspot.Connect(credentials, fromQr = false)
+            emit(ProjectionEffect.RequestHotspotPermission)
+            return
+        }
+        pendingHotspotRequest = null
+        val ap = deps.hotspotDetector.current(spec)
+        if (ap != null && ap.identity == identity) {
+            linkCoordinator.connectInstrumentAp(ap)
+            if (linkCoordinator.apRoute && linkCoordinator.route != null) return
+            val message = _state.value.link.message
+                .takeIf { it.isNotBlank() && it != "仪表未连接" }
+                ?: "无法连接仪表热点，请重新扫描连接"
+            record(message)
+            emit(ProjectionEffect.ShowToast(message))
+            return
+        }
+        // 不在已保存热点上时，用保存的凭证重新加入该热点。
+        beginHotspotConnect(credentials, fromQr = false)
+    }
+
+    private fun forgetSavedConnection() {
+        val hadSaved = deps.settings.targetFor(spec) != null ||
+            deps.settings.rememberedHotspot(spec) != null
+        pendingSavedConnect = false
+        if (_state.value.connected || _state.value.instrumentConnecting) {
+            disconnectInstrument()
+        }
+        hotspotRetryToken++
+        cancelHotspotWatchdog()
+        pendingHotspotRequest = null
+        hotspotRetries = 0
+        hotspotConnectPassword = null
+        deps.hotspotConnector.disconnect()
+        deps.settings.forgetTarget(spec)
+        deps.settings.forgetHotspot(spec)
+        if (linkCoordinator.route == null && !linkCoordinator.connecting) {
+            linkCoordinator.setConnectionMessage("仪表未连接")
+        }
+        publish { current ->
+            current.copy(
+                hotspotState = if (current.hotspotState is HotspotState.Idle) {
+                    current.hotspotState
+                } else {
+                    HotspotState.Idle
+                },
+                lastError = if (current.lastError is ProjectionError.Connection) null else current.lastError,
+            )
+        }
+        record("已删除已保存的连接信息")
+        if (hadSaved) emit(ProjectionEffect.ShowToast("已删除连接信息"))
+    }
+
     private fun disconnectInstrument() {
+        pendingSavedConnect = false
+        hotspotConnectPassword = null
         publish {
             it.copy(
                 testFinished = false,
@@ -719,12 +842,14 @@ class ProjectionEngine(
                     )
                 )
             }
+            emit(ProjectionEffect.ShowToast(message))
             return
         }
         if (!hotspotPermissionsGranted()) {
             val message = "权限仍未授予，请到系统设置中允许附近设备与精确定位"
             record(message)
             publish { it.copy(hotspotState = HotspotState.Failed(message)) }
+            emit(ProjectionEffect.ShowToast(message))
             return
         }
         when (pending) {
@@ -739,6 +864,7 @@ class ProjectionEngine(
         hotspotRetryToken++
         cancelHotspotWatchdog()
         hotspotRetries = 0
+        hotspotConnectPassword = null
         publish { current ->
             if (current.hotspotState is HotspotState.Idle) current
             else current.copy(hotspotState = HotspotState.Idle)
@@ -751,6 +877,7 @@ class ProjectionEngine(
         hotspotRetries = 0
         hotspotConnectFromQr = fromQr
         hotspotConnectSsid = credentials.ssid
+        hotspotConnectPassword = credentials.password
         val hadRoute = linkCoordinator.route != null
         if (hadRoute) {
             stopOutput()
@@ -768,6 +895,7 @@ class ProjectionEngine(
     private fun onHotspotScanFailed(message: String) {
         record(message)
         publish { it.copy(hotspotState = HotspotState.Failed(message)) }
+        emit(ProjectionEffect.ShowToast(message))
     }
 
     private fun onHotspotWifiConnected(ssid: String) {
@@ -785,17 +913,7 @@ class ProjectionEngine(
         val ap = deps.hotspotDetector.current(spec)
         if (ap != null) {
             linkCoordinator.connectInstrumentAp(ap)
-            if (linkCoordinator.apRoute && linkCoordinator.route != null) {
-                cancelHotspotWatchdog()
-                publish {
-                    it.copy(
-                        hotspotState = HotspotState.Idle,
-                        lastError = if (it.lastError is ProjectionError.Connection) null else it.lastError,
-                    )
-                }
-                record("已连接仪表热点 · ${ap.label}")
-                emit(ProjectionEffect.ShowToast("已连接仪表热点 · ${ap.ssid ?: ssid}"))
-            } else {
+            if (!linkCoordinator.apRoute || linkCoordinator.route == null) {
                 val message = _state.value.link.message
                     .takeIf { it.isNotBlank() && it != "仪表未连接" }
                     ?: "无法确认仪表热点，请核对热点名称"
@@ -814,6 +932,7 @@ class ProjectionEngine(
     private fun failHotspotConnect(message: String) {
         hotspotRetryToken++
         cancelHotspotWatchdog()
+        hotspotConnectPassword = null
         record(message)
         publish { it.copy(hotspotState = HotspotState.Failed(message, hotspotConnectFromQr)) }
         emit(ProjectionEffect.ShowToast(message))
@@ -822,6 +941,7 @@ class ProjectionEngine(
     private fun onHotspotDisconnected(ssid: String, reason: String) {
         if (!linkCoordinator.apRoute && _state.value.hotspotState !is HotspotState.Connecting) return
         cancelHotspotWatchdog()
+        hotspotConnectPassword = null
         val detail = reason.takeIf { it.isNotBlank() }?.let { "热点连接已断开 · $it" } ?: "热点连接已断开"
         record("Wi-Fi 热点 $ssid 已断开")
         if (linkCoordinator.apRoute) {

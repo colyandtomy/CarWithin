@@ -129,7 +129,10 @@ class AndroidP2pTransport(
                 if (!current(gen)) return
                 val message = "P2P 扫描失败（$reason），请检查 Wi-Fi 和定位开关"
                 listener?.log(message)
-                if (!connecting && route == null) listener?.connectionStatus(message, false)
+                if (!connecting && route == null) {
+                    listener?.connectionStatus(message, false)
+                    listener?.failure(message)
+                }
             }
         })
     }
@@ -254,7 +257,7 @@ class AndroidP2pTransport(
         listener?.log(message)
     }
 
-    private fun fail(message: String) {
+    private fun fail(message: String, notify: Boolean = true) {
         generation++
         scanning = false
         requestedConnection = false
@@ -263,6 +266,7 @@ class AndroidP2pTransport(
         awaitingGroup = false
         invalidate()
         updateStatus(message)
+        if (notify) listener?.failure(message)
     }
 
     private fun current(gen: Int): Boolean = !closed && generation == gen
@@ -353,7 +357,7 @@ class AndroidP2pTransport(
     override fun disconnect() {
         val previous = if (requestedConnection) target else null
         val pending = connecting
-        fail("已断开 P2P")
+        fail("已断开 P2P", notify = false)
         val gen = generation
         if (previous != null && ready()) {
             runCatching {

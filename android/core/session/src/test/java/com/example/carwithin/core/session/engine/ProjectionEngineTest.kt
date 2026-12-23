@@ -114,6 +114,7 @@ class ProjectionEngineTest {
         var label = ""
         var target: PeerTarget? = null
         var hotspot: String? = null
+        var hotspotPassword: String? = null
         var gateway: String? = null
         var area = OutputDisplayArea()
         var fullAmapValue = false
@@ -135,7 +136,14 @@ class ProjectionEngineTest {
         override fun forgetTarget(spec: InstrumentSpec) { target = null }
         override fun rememberedHotspot(spec: InstrumentSpec): String? = hotspot
         override fun rememberHotspot(spec: InstrumentSpec, identity: String) { hotspot = identity }
-        override fun forgetHotspot(spec: InstrumentSpec) { hotspot = null }
+        override fun rememberedHotspotPassword(spec: InstrumentSpec): String? = hotspotPassword
+        override fun rememberHotspotPassword(spec: InstrumentSpec, password: String?) {
+            hotspotPassword = password
+        }
+        override fun forgetHotspot(spec: InstrumentSpec) {
+            hotspot = null
+            hotspotPassword = null
+        }
         override fun gateway(spec: InstrumentSpec): String? = gateway
         override fun setGateway(spec: InstrumentSpec, gateway: String) { this.gateway = gateway }
         override fun displayArea(spec: InstrumentSpec): OutputDisplayArea = area
@@ -184,6 +192,7 @@ class ProjectionEngineTest {
         fun emitStatus(message: String, connecting: Boolean) {
             currentListener?.connectionStatus(message, connecting)
         }
+        fun emitFailure(message: String) { currentListener?.failure(message) }
         fun emitPeers(peers: List<PeerDevice>) { currentListener?.peers(peers) }
     }
 
@@ -484,7 +493,9 @@ class ProjectionEngineTest {
         assertTrue(state.input is CarLifeState.Streaming)
         assertTrue(h.logs().any { it.contains("CarLife 已接收首个完整关键帧") })
         assertTrue(h.logs().any { it.contains("宿主调整画布，实际使用 1280×720") })
-        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().isEmpty())
+        val toasts = h.effects.filterIsInstance<ProjectionEffect.ShowToast>()
+        assertEquals(1, toasts.size)
+        assertTrue(toasts.single().text.contains("已连接仪表"))
     }
 
     @Test
@@ -924,6 +935,7 @@ class ProjectionEngineTest {
         assertEquals(LinkKind.HOTSPOT, state.link.kind)
         assertEquals(HotspotState.Idle, state.hotspotState)
         assertEquals("DIRECT-go-EASYCONN_5G-827265/aa:b5:8e:82:72:65/192.168.43.1", h.settings.hotspot)
+        assertEquals("12345678", h.settings.hotspotPassword)
         assertEquals("DIRECT-go-EASYCONN_5G-827265", state.savedConnectionName)
         assertFalse(state.savedConnectionIsP2p)
         assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("已连接仪表热点") })
@@ -1292,6 +1304,114 @@ class ProjectionEngineTest {
         repeat(30) { h.advance(500) }
         val failed = h.engine.state.value.hotspotState as HotspotState.Failed
         assertTrue(failed.message.contains("未检测到仪表网关"))
+    }
+
+    @Test
+    fun forgetSavedConnectionDisconnectsAndReturnsToInitialState() = runTest {
+        val h = harness { it.target = target }
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        h.transport.emitRoute(route())
+        h.pump()
+        assertTrue(h.engine.state.value.connected)
+        assertTrue(h.engine.state.value.outputRunning)
+        assertEquals("EASYCONN_5G-ABC", h.engine.state.value.savedConnectionName)
+
+        h.dispatch(ProjectionAction.ForgetSavedConnection)
+        val state = h.engine.state.value
+        assertFalse(state.connected)
+        assertFalse(state.connecting)
+        assertFalse(state.outputRunning)
+        assertNull(state.savedConnectionName)
+        assertNull(h.settings.target)
+        assertNull(h.settings.hotspot)
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("已删除连接信息") })
+        assertTrue(h.logs().any { it.contains("已删除已保存的连接信息") })
+    }
+
+    @Test
+    fun forgetSavedHotspotClearsIdentityAndStoredPassword() = runTest {
+        val h = harness {
+            it.hotspot = "DIRECT-go-EASYCONN_5G-827265/aa:b5:8e:82:72:65/192.168.43.1"
+            it.hotspotPassword = "87654321"
+        }
+        assertEquals("DIRECT-go-EASYCONN_5G-827265", h.engine.state.value.savedConnectionName)
+        h.dispatch(ProjectionAction.ForgetSavedConnection)
+        val state = h.engine.state.value
+        assertNull(state.savedConnectionName)
+        assertNull(h.settings.hotspot)
+        assertNull(h.settings.hotspotPassword)
+        assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("已删除连接信息") })
+    }
+
+    @Test
+    fun connectSavedP2pReconnectsRememberedTargetAndToastsSuccess() = runTest {
+        val h = harness { it.target = target }
+        h.dispatch(ProjectionAction.ConnectSavedConnection)
+        assertEquals(Triple(target, false, false), h.transport.connects.last())
+        h.transport.emitRoute(route())
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.P2P, state.link.kind)
+        assertTrue(
+            h.effects.filterIsInstance<ProjectionEffect.ShowToast>()
+                .any { it.text.contains("已连接仪表") }
+        )
+    }
+
+    @Test
+    fun connectSavedHotspotRejoinsWithStoredPasswordAndGateways() = runTest {
+        val ssid = "DIRECT-go-EASYCONN_5G-827265"
+        val h = harness {
+            it.hotspot = "$ssid/aa:b5:8e:82:72:65/192.168.43.1"
+            it.hotspotPassword = "87654321"
+        }
+        h.hotspot.current = null
+        h.dispatch(ProjectionAction.ConnectSavedConnection)
+        assertEquals(listOf(HotspotCredentials(ssid, "87654321")), h.hotspotConnector.connects)
+        assertTrue(h.engine.state.value.hotspotState is HotspotState.Connecting)
+
+        h.hotspot.current = apInfo()
+        h.hotspotConnector.emitConnected(ssid)
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+        assertEquals(HotspotState.Idle, state.hotspotState)
+        assertEquals(listOf(ssid), h.effects.filterIsInstance<ProjectionEffect.ShowToast>()
+            .filter { it.text.contains("已连接仪表热点") }
+            .map { it.text.substringAfter("· ").trim() })
+    }
+
+    @Test
+    fun connectSavedHotspotReusesCurrentlyJoinedAccessPoint() = runTest {
+        val ssid = "DIRECT-go-EASYCONN_5G-827265"
+        val h = harness {
+            it.hotspot = "$ssid/aa:b5:8e:82:72:65/192.168.43.1"
+            it.hotspotPassword = "87654321"
+        }
+        h.hotspot.current = apInfo(ssid = ssid)
+        h.dispatch(ProjectionAction.ConnectSavedConnection)
+        assertTrue(h.hotspotConnector.connects.isEmpty())
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+    }
+
+    @Test
+    fun p2pFailureShowsToastWithoutLeavingComponentError() = runTest {
+        val h = harness()
+        h.transport.emitFailure("未找到所选仪表，请开启仪表投屏后重试")
+        h.pump()
+        val state = h.engine.state.value
+        assertNull(state.lastError)
+        assertFalse(state.connecting)
+        assertNull(state.hotspotState.takeIf { it !is HotspotState.Idle })
+        assertTrue(
+            h.effects.filterIsInstance<ProjectionEffect.ShowToast>()
+                .any { it.text.contains("未找到所选仪表") }
+        )
+        assertTrue(h.logs().any { it.contains("未找到所选仪表") })
     }
 
     @Test

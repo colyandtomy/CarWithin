@@ -11,6 +11,9 @@ interface PeerTransport {
         fun peers(peers: List<PeerDevice>)
         fun route(next: InstrumentRoute?)
         fun connectionStatus(message: String, connecting: Boolean)
+
+        /** Explicit P2P connection or scan failure that should surface as a toast. */
+        fun failure(message: String) {}
     }
 
     fun setListener(listener: Listener)

@@ -61,6 +61,7 @@ class SettingsRepositoryTest {
         assertEquals("target_name_KYMCO_H150", SettingsKeys.targetName("KYMCO_H150"))
         assertEquals("target_mac_KYMCO_H150", SettingsKeys.targetMac("KYMCO_H150"))
         assertEquals("hotspot_KYMCO_H150", SettingsKeys.hotspot("KYMCO_H150"))
+        assertEquals("hotspot_password_KYMCO_H150", SettingsKeys.hotspotPassword("KYMCO_H150"))
         assertEquals("gateway_KYMCO_H150", SettingsKeys.gateway("KYMCO_H150"))
         assertEquals("output_area_KYMCO_H150", SettingsKeys.outputArea("KYMCO_H150"))
     }
@@ -108,6 +109,7 @@ class SettingsRepositoryTest {
         val target = PeerTarget("KYMCO-H150", "AA:BB:CC:DD:EE:FF")
         settings.rememberTarget(KymcoH150Spec, target)
         settings.rememberHotspot(KymcoH150Spec, "EASYCONN_5G-1234/AA:BB:CC:DD:EE:FF/192.168.1.1")
+        settings.rememberHotspotPassword(KymcoH150Spec, "12345678")
         settings.setGateway(KymcoH150Spec, "192.168.1.1")
         settings.setDisplayArea(KymcoH150Spec, OutputDisplayArea(8, 16, 24, 32))
 
@@ -119,6 +121,7 @@ class SettingsRepositoryTest {
         assertEquals("KYMCO-H150", store.values["target_name_KYMCO_H150"])
         assertEquals("aa:bb:cc:dd:ee:ff", store.values["target_mac_KYMCO_H150"])
         assertEquals("EASYCONN_5G-1234/AA:BB:CC:DD:EE:FF/192.168.1.1", store.values["hotspot_KYMCO_H150"])
+        assertEquals("12345678", store.values["hotspot_password_KYMCO_H150"])
         assertEquals("192.168.1.1", store.values["gateway_KYMCO_H150"])
         assertEquals("8,16,24,32", store.values["output_area_KYMCO_H150"])
 
@@ -132,9 +135,11 @@ class SettingsRepositoryTest {
         settings.forgetHotspot(KymcoH150Spec)
         assertEquals(null, settings.targetFor(KymcoH150Spec))
         assertEquals(null, settings.rememberedHotspot(KymcoH150Spec))
+        assertEquals(null, settings.rememberedHotspotPassword(KymcoH150Spec))
         assertEquals(null, store.values["target_name_KYMCO_H150"])
         assertEquals(null, store.values["target_mac_KYMCO_H150"])
         assertEquals(null, store.values["hotspot_KYMCO_H150"])
+        assertEquals(null, store.values["hotspot_password_KYMCO_H150"])
     }
 
     @Test

@@ -14,6 +14,7 @@ object SettingsKeys {
     const val TARGET_NAME_PREFIX = "target_name_"
     const val TARGET_MAC_PREFIX = "target_mac_"
     const val HOTSPOT_PREFIX = "hotspot_"
+    const val HOTSPOT_PASSWORD_PREFIX = "hotspot_password_"
     const val GATEWAY_PREFIX = "gateway_"
     const val OUTPUT_AREA_PREFIX = "output_area_"
 
@@ -30,6 +31,7 @@ object SettingsKeys {
     fun targetName(specId: String) = TARGET_NAME_PREFIX + specId
     fun targetMac(specId: String) = TARGET_MAC_PREFIX + specId
     fun hotspot(specId: String) = HOTSPOT_PREFIX + specId
+    fun hotspotPassword(specId: String) = HOTSPOT_PASSWORD_PREFIX + specId
     fun gateway(specId: String) = GATEWAY_PREFIX + specId
     fun outputArea(specId: String) = OUTPUT_AREA_PREFIX + specId
 }

@@ -61,6 +61,8 @@ interface ProjectionActions : PreviewCallbacks {
     fun reusePeer(target: PeerTarget)
     fun connectHotspot(ap: HotspotInfo?)
     fun disconnectInstrument()
+    fun connectSavedConnection()
+    fun forgetSavedConnection()
     fun setShowAllP2pDevices(enabled: Boolean)
 
     // Console

@@ -20,6 +20,8 @@ interface ProjectionSettings {
     fun forgetTarget(spec: InstrumentSpec)
     fun rememberedHotspot(spec: InstrumentSpec): String?
     fun rememberHotspot(spec: InstrumentSpec, identity: String)
+    fun rememberedHotspotPassword(spec: InstrumentSpec): String?
+    fun rememberHotspotPassword(spec: InstrumentSpec, password: String?)
     fun forgetHotspot(spec: InstrumentSpec)
     fun gateway(spec: InstrumentSpec): String?
     fun setGateway(spec: InstrumentSpec, gateway: String)

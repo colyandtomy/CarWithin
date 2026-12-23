@@ -328,6 +328,8 @@ class ProjectionViewModel(
     override fun reusePeer(target: PeerTarget) = dispatch(ProjectionAction.ReusePeer(target))
     override fun connectHotspot(ap: HotspotInfo?) = dispatch(ProjectionAction.ConnectHotspot(ap))
     override fun disconnectInstrument() = dispatch(ProjectionAction.DisconnectInstrument)
+    override fun connectSavedConnection() = dispatch(ProjectionAction.ConnectSavedConnection)
+    override fun forgetSavedConnection() = dispatch(ProjectionAction.ForgetSavedConnection)
     override fun setShowAllP2pDevices(enabled: Boolean) =
         dispatch(ProjectionAction.SetShowAllP2pDevices(enabled))
 

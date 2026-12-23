@@ -32,6 +32,7 @@ import com.example.carwithin.core.designsystem.component.CardLabel
 import com.example.carwithin.core.designsystem.component.GroupLabel
 import com.example.carwithin.core.designsystem.component.OutlineButton
 import com.example.carwithin.core.designsystem.component.PrimaryButton
+import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.RoundIconButton
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.SettingRow
@@ -49,21 +50,12 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
     val state = ui.session
     val model = ui.model
     val colors = MaterialTheme.colorScheme
-    val lastErrorMessage = state.lastError?.message
-    val statusMessage = when {
-        lastErrorMessage != null -> lastErrorMessage
-        ui.hotspotError != null -> ui.hotspotError
-        state.outputFailure != null -> state.outputFailure
-        !state.connected && !state.connecting ->
-            state.connectionText.takeIf { it.isNotBlank() && it != "仪表未连接" }
-        else -> null
-    }
 
     LaunchedEffect(Unit) {
         actions.refreshEnvironment()
     }
     LaunchedEffect(model) {
-        if (!state.connected && !state.connecting) actions.inspectConnections()
+        if (!state.connected && !state.instrumentConnecting) actions.inspectConnections()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -84,7 +76,7 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // 当前已保存连接
+            // 连接信息：展示并管理已保存连接（建立/断开/删除）
             SectionCard {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -103,16 +95,9 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                 color = colors.onSurfaceVariant,
                             )
                         }
-                        if (ui.savedConnectionName != null) {
+                        if (ui.savedConnectionName != null || state.connected || state.instrumentConnecting) {
                             StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
                         }
-                    }
-                    if (statusMessage != null) {
-                        Text(
-                            statusMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Error,
-                        )
                     }
                     if (ui.savedConnectionName == null) {
                         Text(
@@ -121,12 +106,35 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    if (state.connected || state.connecting) {
-                        OutlineButton(
-                            text = "断开仪表",
-                            onClick = actions::disconnectInstrument,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    val hasSaved = ui.savedConnectionName != null
+                    val active = state.connected || state.instrumentConnecting
+                    if (hasSaved || active) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (active) {
+                                OutlineButton(
+                                    text = if (state.connected) "断开连接" else "取消连接",
+                                    onClick = actions::disconnectInstrument,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                PrimaryButton(
+                                    text = "建立连接",
+                                    onClick = actions::connectSavedConnection,
+                                    modifier = Modifier.weight(1f),
+                                    enabled = ui.environment.wifiEnabled,
+                                )
+                            }
+                            if (hasSaved) {
+                                OutlineButton(
+                                    text = "删除连接信息",
+                                    onClick = actions::forgetSavedConnection,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -154,7 +162,7 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 }
             }
 
-            // Wi-Fi Direct 列表
+            // Wi-Fi Direct 列表：扫描热点、展示可用设备与连接进度
             if (model.supportsPeer) {
                 GroupLabel("Wi-Fi Direct")
                 SectionCard {
@@ -175,8 +183,38 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                 text = "扫描热点",
                                 onClick = actions::scanPeers,
                                 modifier = Modifier.fillMaxWidth(),
-                                enabled = ui.environment.wifiEnabled && !state.connecting,
+                                enabled = ui.environment.wifiEnabled && !state.instrumentConnecting,
                             )
+
+                            val connectingSsid = ui.hotspotConnectingSsid
+                            if (state.instrumentConnecting) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    ProgressRing(size = 20.dp, strokeWidth = 2.dp)
+                                    Column(
+                                        Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            if (connectingSsid != null) "正在连接仪表热点" else "正在连接仪表",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                        Text(
+                                            if (connectingSsid != null) {
+                                                "正在连接 $connectingSsid…"
+                                            } else {
+                                                state.connectionText.takeIf {
+                                                    it.isNotBlank() && it != "仪表未连接"
+                                                } ?: "正在连接仪表…"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
 
                             state.existingPeer?.let { peer ->
                                 if (model.matchesP2p(peer.name(), state.showAllP2pDevices)) {
@@ -184,6 +222,7 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                         ImageVector.vectorResource(DesignR.drawable.ic_link),
                                         "使用已连接的 P2P 设备",
                                         description = "${peer.name()} · ${peer.mac()}",
+                                        enabled = ui.environment.wifiEnabled && !state.instrumentConnecting,
                                         onClick = { actions.reusePeer(peer) },
                                     )
                                 } else {
@@ -205,7 +244,8 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                     matched.forEach { device ->
                                         PeerRow(
                                             device = device,
-                                            enabled = !state.connecting,
+                                            enabled = ui.environment.wifiEnabled &&
+                                                !state.instrumentConnecting,
                                             onConnect = { actions.connectPeer(device) },
                                         )
                                     }
