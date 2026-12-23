@@ -174,7 +174,9 @@ class LinkCoordinator(
     fun inspectConnections(tryRememberedAp: Boolean = false, onChecked: (() -> Unit)? = null) {
         if (!spec.supportsPeer || route != null || connecting) return
         val id = ++inspection
-        val ap = hotspotDetector.current(spec)
+        val rememberedSsid = settings.rememberedHotspot(spec)?.substringBefore("/")
+            ?.takeIf { it.isNotBlank() }
+        val ap = hotspotDetector.current(spec, rememberedSsid)
         existingPeer = null
         hotspot = ap
         listener.stateChanged()
@@ -185,7 +187,7 @@ class LinkCoordinator(
 
     fun connectInstrumentAp(expected: HotspotInfo?, gatewayOverride: String? = null) {
         if (!spec.supportsAp || route != null || connecting) return
-        val ap = hotspotDetector.current(spec)
+        val ap = hotspotDetector.current(spec, expected?.ssid)
         val address = gatewayOverride ?: instrumentGateway()
         val problem = when {
             ap == null -> "未检测到可用的仪表热点，请检查系统 Wi-Fi 和网关"

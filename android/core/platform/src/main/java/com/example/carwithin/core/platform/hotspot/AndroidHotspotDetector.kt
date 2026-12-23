@@ -19,11 +19,21 @@ import java.net.Inet4Address
 
 /** Station-mode Wi-Fi detection migrated from the verified InstrumentHotspot implementation. */
 class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
+    override fun current(spec: InstrumentSpec): HotspotInfo? = current(spec, null)
+
     @Suppress("DEPRECATION")
-    override fun current(spec: InstrumentSpec): HotspotInfo? {
+    override fun current(spec: InstrumentSpec, expectedSsid: String?): HotspotInfo? {
         if (!spec.supportsAp) return null
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        val candidates = cm.allNetworks.mapNotNull { network ->
+        val bound = runCatching { cm.boundNetworkForProcess }.getOrNull()
+        val networks = LinkedHashSet<Network>()
+        // Some OEM builds omit local-only request networks from getAllNetworks(); include the
+        // bound/active network explicitly so the freshly joined instrument hotspot is inspected.
+        bound?.let(networks::add)
+        runCatching { cm.activeNetwork }.getOrNull()?.let(networks::add)
+        runCatching { cm.allNetworks }.getOrNull()?.forEach(networks::add)
+
+        val candidates = networks.mapNotNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
             if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
@@ -34,43 +44,95 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
             if (iface.contains("p2p", ignoreCase = true)) return@mapNotNull null
             Candidate(network, caps, link)
         }
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty()) {
+            Log.d(TAG, "no Wi-Fi candidate networks (bound=$bound, expectedSsid=$expectedSsid)")
+            return null
+        }
         // WifiNetworkSpecifier may keep an existing station connection alongside the requested
         // hotspot, so multiple Wi-Fi networks can coexist. Prefer the process-bound network.
-        val bound = runCatching { cm.boundNetworkForProcess }.getOrNull()
         val ordered = candidates.sortedByDescending { it.network == bound }
         for (candidate in ordered) {
-            val hotspot = resolve(candidate, spec)
+            val hotspot = resolve(candidate, spec, expectedSsid, bound = candidate.network == bound)
             if (hotspot != null) {
-                Log.d(TAG, "hotspot=${hotspot.ssid} gateway=${hotspot.gateway} iface=${candidate.link.interfaceName}")
+                Log.d(
+                    TAG,
+                    "hotspot=${hotspot.ssid} gateway=${hotspot.gateway} iface=${candidate.link.interfaceName}",
+                )
                 return hotspot
             }
         }
-        Log.d(TAG, "no instrument hotspot among ${candidates.size} Wi-Fi network(s), bound=$bound")
+        Log.d(
+            TAG,
+            "no instrument hotspot among ${candidates.size} Wi-Fi network(s), " +
+                "bound=$bound, expectedSsid=$expectedSsid",
+        )
         return null
     }
 
     @Suppress("DEPRECATION")
-    private fun resolve(candidate: Candidate, spec: InstrumentSpec): HotspotInfo? {
+    private fun resolve(
+        candidate: Candidate,
+        spec: InstrumentSpec,
+        expectedSsid: String?,
+        bound: Boolean,
+    ): HotspotInfo? {
         val (network, caps, link) = candidate
-        val local = link.linkAddresses.firstNotNullOfOrNull { it.address as? Inet4Address } ?: return null
-        val gateway = resolveGateway(link, local) ?: return null
-        if (!gateway.isSiteLocalAddress || !local.isSiteLocalAddress || gateway == local) return null
+        val linkAddress = link.linkAddresses.firstOrNull { it.address is Inet4Address } ?: run {
+            Log.d(TAG, "network=${candidate.network} has no IPv4 link address")
+            return null
+        }
+        val local = linkAddress.address as Inet4Address
+        if (!local.isSiteLocalAddress) {
+            Log.d(TAG, "network=${candidate.network} local=$local is not site-local")
+            return null
+        }
+        val routes = link.routes
+        val defaultRouteGateways = routes.filter { it.isDefaultRoute }
+            .map { it.gateway as? Inet4Address }
+        val routeGateways = routes.filterNot { it.isDefaultRoute }
+            .map { it.gateway as? Inet4Address }
+        val gateway = HotspotGateway.resolve(
+            local,
+            linkAddress.prefixLength,
+            defaultRouteGateways,
+            routeGateways,
+            emptyList(),
+        )
+        if (gateway == null || !gateway.isSiteLocalAddress || gateway == local) {
+            Log.d(TAG, "network=${candidate.network} no gateway (local=$local, routes=$routes)")
+            return null
+        }
         val info = if (Build.VERSION.SDK_INT >= 29) caps.transportInfo as? WifiInfo else null
-        val visible = if (info?.ssid != null && info.ssid != UNKNOWN_SSID) info else
-            runCatching { context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo }
-                .getOrNull()
-                ?.takeIf { wifiInfo ->
-                    // Do not attribute a different station's connectionInfo to this Network.
-                    local.address.withIndex().all { (index, byte) ->
-                        ((wifiInfo.ipAddress ushr (index * 8)) and 255) == (byte.toInt() and 255)
-                    }
-                }
-        val ssid = visible?.ssid?.removeSurrounding("\"")?.takeUnless { it == UNKNOWN_SSID || it.isBlank() }
+        val global = runCatching {
+            context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
+        }.getOrNull()?.takeIf { matchesLocalAddress(it, local) }
+        val visible = listOfNotNull(info, global)
+            .firstOrNull { !it.ssid.isNullOrBlank() && it.ssid != UNKNOWN_SSID }
+        val visibleSsid = visible?.ssid
+            ?.removeSurrounding("\"")
+            ?.takeUnless { it == UNKNOWN_SSID || it.isBlank() }
+        val trustedExpected = expectedSsid
+            ?.trim()
+            ?.removeSurrounding("\"")
+            ?.takeIf { it.isNotBlank() }
+        // Only trust the known SSID for the network we actually joined (bound by the process or
+        // a local-only request network without INTERNET capability), never for an unrelated
+        // home/office network.
+        val canUseExpected = bound || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val ssid = visibleSsid ?: trustedExpected?.takeIf { canUseExpected }
         val bssid = visible?.bssid
+            ?.takeUnless { it.isBlank() || it == REDACTED_BSSID }
+            ?: info?.bssid?.takeUnless { it.isBlank() || it == REDACTED_BSSID }
         val address = gateway.hostAddress ?: return null
         // Do not report an unrelated station network (home/office Wi-Fi) as the instrument hotspot.
-        if (!spec.acceptsHotspot(ssid, address, address)) return null
+        if (!spec.acceptsHotspot(ssid, address, address)) {
+            Log.d(
+                TAG,
+                "network=${candidate.network} rejected: ssid=$ssid gateway=$address local=$local " +
+                    "visibleSsid=$visibleSsid expected=$trustedExpected bound=$bound",
+            )
+            return null
+        }
         val identityValid = hotspotIdentity(ssid, bssid, address) != null
         val peer = if (identityValid) {
             runCatching { PeerTarget(ssid!!, bssid!!) }.getOrNull()
@@ -79,23 +141,18 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
         return HotspotInfo(route, ssid, bssid, address)
     }
 
-    @Suppress("DEPRECATION")
-    private fun resolveGateway(link: LinkProperties, local: Inet4Address): Inet4Address? {
-        val routes = link.routes
-        // Standard station connection: default route carries the DHCP gateway.
-        val defaultRouteGateway = routes.firstNotNullOfOrNull {
-            if (it.isDefaultRoute) it.gateway as? Inet4Address else null
+    /** WifiInfo.ipAddress byte order differs across Android versions/OEMs; accept either. */
+    private fun matchesLocalAddress(wifiInfo: WifiInfo, local: Inet4Address): Boolean {
+        val ip = wifiInfo.ipAddress
+        if (ip == 0) return false
+        val octets = local.address.map { it.toInt() and 255 }
+        val littleEndian = octets.indices.all { index ->
+            ((ip ushr (index * 8)) and 255) == octets[index]
         }
-        if (defaultRouteGateway != null) return defaultRouteGateway
-        // Local-only links created by WifiNetworkSpecifier may lack a default route; use any
-        // explicit route gateway first.
-        val routeGateway = routes.firstNotNullOfOrNull { it.gateway as? Inet4Address }
-        if (routeGateway != null) return routeGateway
-        // Last resort: derive the gateway from the phone's own subnet (e.g. x.x.x.1).
-        val linkAddress = link.linkAddresses.firstOrNull { it.address === local }
-            ?: link.linkAddresses.firstOrNull { it.address is Inet4Address }
-            ?: return null
-        return HotspotGateway.fromSubnet(local, linkAddress.prefixLength)
+        val bigEndian = octets.indices.all { index ->
+            ((ip ushr ((3 - index) * 8)) and 255) == octets[index]
+        }
+        return littleEndian || bigEndian
     }
 
     private data class Candidate(
@@ -106,6 +163,7 @@ class AndroidHotspotDetector(private val context: Context) : HotspotDetector {
 
     private companion object {
         const val UNKNOWN_SSID = "<unknown ssid>"
+        const val REDACTED_BSSID = "02:00:00:00:00:00"
         const val TAG = "CarWithinHotspot"
     }
 }

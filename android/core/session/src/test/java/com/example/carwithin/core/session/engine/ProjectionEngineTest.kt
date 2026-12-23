@@ -309,7 +309,12 @@ class ProjectionEngineTest {
 
     private class FakeHotspot : HotspotDetector {
         var current: HotspotInfo? = null
+        val expectedSsids = mutableListOf<String?>()
         override fun current(spec: InstrumentSpec): HotspotInfo? = current
+        override fun current(spec: InstrumentSpec, expectedSsid: String?): HotspotInfo? {
+            expectedSsids += expectedSsid
+            return current
+        }
     }
 
     private class FakeHotspotConnector : HotspotConnector {
@@ -1318,6 +1323,19 @@ class ProjectionEngineTest {
         assertFalse(state.instrumentConnecting)
         assertTrue(h.hotspotConnector.disconnects > beforeDisconnect)
         assertTrue(h.effects.filterIsInstance<ProjectionEffect.ShowToast>().any { it.text.contains("超时") })
+    }
+
+    @Test
+    fun qrHotspotGatewayWaitPassesJoinedSsidToDetector() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("DIRECT-go-EASYCONN_5G-827265", "12345678", bssid = "aa:b5:8e:82:72:65")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        assertTrue(h.hotspot.expectedSsids.contains(credentials.ssid))
+        h.hotspot.current = apInfo()
+        h.advance(500)
+        assertTrue(h.engine.state.value.connected)
     }
 
     @Test

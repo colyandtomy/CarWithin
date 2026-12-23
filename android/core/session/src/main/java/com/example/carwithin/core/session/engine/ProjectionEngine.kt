@@ -726,7 +726,7 @@ class ProjectionEngine(
             return
         }
         pendingHotspotRequest = null
-        val ap = deps.hotspotDetector.current(spec)
+        val ap = deps.hotspotDetector.current(spec, ssid)
         if (ap != null && ap.identity == identity) {
             linkCoordinator.connectInstrumentAp(ap)
             if (linkCoordinator.apRoute && linkCoordinator.route != null) return
@@ -910,7 +910,7 @@ class ProjectionEngine(
 
     private fun awaitHotspotGateway(ssid: String, token: Int) {
         if (token != hotspotRetryToken) return
-        val ap = deps.hotspotDetector.current(spec)
+        val ap = deps.hotspotDetector.current(spec, ssid)
         if (ap != null) {
             linkCoordinator.connectInstrumentAp(ap)
             if (!linkCoordinator.apRoute || linkCoordinator.route == null) {
@@ -979,7 +979,9 @@ class ProjectionEngine(
         val route = linkCoordinator.route ?: return
         if (linkCoordinator.apRoute) {
             val selected = linkCoordinator.selectedAp
-            if (selected == null || selected != deps.hotspotDetector.current(spec)) {
+            if (selected == null ||
+                selected != deps.hotspotDetector.current(spec, selected.ssid)
+            ) {
                 disconnectInstrument()
                 linkCoordinator.setConnectionMessage("热点已变化，请重新确认仪表网络")
                 return

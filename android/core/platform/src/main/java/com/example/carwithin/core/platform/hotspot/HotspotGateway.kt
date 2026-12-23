@@ -6,6 +6,34 @@ import java.net.InetAddress
 /** Gateway helpers for station-mode Wi-Fi networks, including local-only requestNetwork links. */
 internal object HotspotGateway {
     /**
+     * Pick the instrument gateway from candidate addresses (default route, other route gateways,
+     * DHCP servers) and fall back to deriving the conventional first host of the phone's subnet.
+     *
+     * Connected routes commonly report a `0.0.0.0` gateway; those must be skipped instead of
+     * being treated as the gateway, otherwise local-only networks created by WifiNetworkSpecifier
+     * never reach the subnet fallback and are rejected as "no gateway".
+     */
+    fun resolve(
+        local: Inet4Address,
+        prefixLength: Int,
+        defaultRouteGateways: List<Inet4Address?> = emptyList(),
+        routeGateways: List<Inet4Address?> = emptyList(),
+        dhcpServers: List<Inet4Address?> = emptyList(),
+    ): Inet4Address? {
+        val candidates = defaultRouteGateways + routeGateways + dhcpServers
+        candidates.firstOrNull { isValidGateway(it, local) }?.let { return it }
+        return fromSubnet(local, prefixLength)?.takeIf { it.isSiteLocalAddress && it != local }
+    }
+
+    fun isValidGateway(candidate: Inet4Address?, local: Inet4Address): Boolean {
+        if (candidate == null || candidate == local) return false
+        if (candidate.isAnyLocalAddress || candidate.isLoopbackAddress ||
+            candidate.isLinkLocalAddress || candidate.isMulticastAddress
+        ) return false
+        return candidate.isSiteLocalAddress
+    }
+
+    /**
      * Derive the conventional gateway (first usable host in the subnet) from the phone's local
      * address. Used when the link has no route carrying an explicit gateway (for example a
      * local-only network created by WifiNetworkSpecifier without INTERNET capability).
