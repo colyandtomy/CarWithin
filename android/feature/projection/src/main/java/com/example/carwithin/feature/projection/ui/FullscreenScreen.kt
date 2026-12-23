@@ -118,7 +118,7 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight(0.65f)
-                    .width(72.dp)
+                    .width(16.dp)
                     .systemGestureExclusion()
                     .pointerInput(Unit) {
                         var drag = 0f
