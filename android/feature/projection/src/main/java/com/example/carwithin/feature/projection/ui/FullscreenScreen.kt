@@ -113,12 +113,8 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         if (!floatingPreview) {
             val drawerWidth = (maxWidth * 0.38f).coerceAtMost(360.dp)
                 .coerceAtLeast(minOf(280.dp, maxWidth * 0.86f))
-            val handleWidth = 16.dp
             val density = LocalDensity.current
             val drawerWidthPx = with(density) { drawerWidth.toPx() }
-            val handleWidthPx = with(density) { handleWidth.toPx() }
-            // Travel includes the protruding handle so it hides completely off-screen.
-            val drawerTravelPx = drawerWidthPx + handleWidthPx
             val openThreshold = with(density) { 24.dp.toPx() }
             val closeThreshold = with(density) { 48.dp.toPx() }
             // Invisible right-side band spanning the edge, system back strip and the 16:9 letterbox:
@@ -178,10 +174,10 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .width(drawerWidth + handleWidth)
+                    .width(drawerWidth)
                     .offset {
                         IntOffset(
-                            (drawerTravelPx * (1f - drawerProgress.value)).roundToInt(),
+                            (drawerWidthPx * (1f - drawerProgress.value)).roundToInt(),
                             0,
                         )
                     }
@@ -215,23 +211,6 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         )
                     },
             ) {
-                // Grab handle protruding from the drawer's left edge; it moves with the drawer.
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .width(handleWidth)
-                        .height(88.dp)
-                        .clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(width = 4.dp, height = 40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
                 // Offset (not graphicsLayer translation) keeps hit testing aligned with the visible drawer.
                 Surface(
                     modifier = Modifier
@@ -251,53 +230,72 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     shadowElevation = 12.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .safeDrawingPadding()
-                            .padding(vertical = 8.dp),
-                    ) {
-                        CardLabel(
-                            "全屏操作",
-                            modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 6.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        FullscreenDrawerAction(
-                            label = "退出全屏",
-                            icon = ImageVector.vectorResource(DesignR.drawable.ic_fullscreen_exit),
-                            onClick = {
-                                setMenuOpen(false)
-                                actions.back()
-                            },
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                        )
-                        if (state.carLifeRunning && ui.hasPip) {
+                    Box(Modifier.fillMaxSize()) {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .safeDrawingPadding()
+                                .padding(vertical = 8.dp),
+                        ) {
+                            CardLabel(
+                                "全屏操作",
+                                modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 6.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                             FullscreenDrawerAction(
-                                label = "悬浮窗",
-                                icon = ImageVector.vectorResource(DesignR.drawable.ic_pip),
+                                label = "退出全屏",
+                                icon = ImageVector.vectorResource(DesignR.drawable.ic_fullscreen_exit),
                                 onClick = {
                                     setMenuOpen(false)
-                                    actions.enterPictureInPicture()
+                                    actions.back()
                                 },
                             )
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(horizontal = 18.dp),
                             )
+                            if (state.carLifeRunning && ui.hasPip) {
+                                FullscreenDrawerAction(
+                                    label = "悬浮窗",
+                                    icon = ImageVector.vectorResource(DesignR.drawable.ic_pip),
+                                    onClick = {
+                                        setMenuOpen(false)
+                                        actions.enterPictureInPicture()
+                                    },
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                            }
+                            FullscreenDrawerAction(
+                                label = "停止 CarLife",
+                                icon = ImageVector.vectorResource(DesignR.drawable.ic_stop_carlife),
+                                danger = true,
+                                onClick = {
+                                    setMenuOpen(false)
+                                    actions.stopCarLife()
+                                    actions.back()
+                                },
+                            )
                         }
-                        FullscreenDrawerAction(
-                            label = "停止 CarLife",
-                            icon = ImageVector.vectorResource(DesignR.drawable.ic_stop_carlife),
-                            danger = true,
-                            onClick = {
-                                setMenuOpen(false)
-                                actions.stopCarLife()
-                                actions.back()
-                            },
-                        )
+                        // Grab handle inset on the drawer's left inner edge, vertically centered.
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .width(14.dp)
+                                .height(88.dp)
+                                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(width = 4.dp, height = 40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
                     }
                 }
             }
