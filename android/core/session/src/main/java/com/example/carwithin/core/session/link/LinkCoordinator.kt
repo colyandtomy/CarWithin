@@ -116,6 +116,10 @@ class LinkCoordinator(
         hotspot = null
         peers = emptyList()
         if (!apRoute) {
+            // Clear the P2P route immediately: the transport disconnect callback is async and a
+            // subsequent hotspot join must not be blocked by a stale route.
+            if (route != null) listener.stopOutput()
+            route = null
             transport.disconnect()
             connecting = false
             connectingTarget = null
@@ -168,6 +172,8 @@ class LinkCoordinator(
         selectedAp = ap
         transport.disconnect()
         if (spec.usesManualGateway) settings.setGateway(spec, address)
+        // A newly established hotspot replaces any previously saved P2P connection.
+        settings.forgetTarget(spec)
         ap.identity?.let { settings.rememberHotspot(spec, it) }
         route = ap.route
         existingPeer = null
@@ -205,7 +211,9 @@ class LinkCoordinator(
         connectingAutomatic = false
         if (next != null) {
             connectionText = "P2P 已连接 · ${next.target.name()}"
+            // A newly established P2P connection replaces any previously saved hotspot.
             settings.rememberTarget(spec, next.target)
+            settings.forgetHotspot(spec)
         }
         listener.p2pRouteChanged(previous, next)
     }

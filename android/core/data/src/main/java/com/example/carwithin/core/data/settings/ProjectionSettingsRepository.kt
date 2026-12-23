@@ -46,11 +46,19 @@ class ProjectionSettingsRepository(private val store: KeyValueStore) : Projectio
         store.putString(SettingsKeys.targetMac(spec.id), target.mac())
     }
 
+    override fun forgetTarget(spec: InstrumentSpec) {
+        store.putString(SettingsKeys.targetName(spec.id), null)
+        store.putString(SettingsKeys.targetMac(spec.id), null)
+    }
+
     override fun rememberedHotspot(spec: InstrumentSpec): String? =
         store.getString(SettingsKeys.hotspot(spec.id))
 
     override fun rememberHotspot(spec: InstrumentSpec, identity: String) =
         store.putString(SettingsKeys.hotspot(spec.id), identity)
+
+    override fun forgetHotspot(spec: InstrumentSpec) =
+        store.putString(SettingsKeys.hotspot(spec.id), null)
 
     override fun gateway(spec: InstrumentSpec): String? = store.getString(SettingsKeys.gateway(spec.id))
 

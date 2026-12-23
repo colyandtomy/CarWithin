@@ -17,8 +17,10 @@ interface ProjectionSettings {
     fun setVehicleLabel(label: String)
     fun targetFor(spec: InstrumentSpec): PeerTarget?
     fun rememberTarget(spec: InstrumentSpec, target: PeerTarget)
+    fun forgetTarget(spec: InstrumentSpec)
     fun rememberedHotspot(spec: InstrumentSpec): String?
     fun rememberHotspot(spec: InstrumentSpec, identity: String)
+    fun forgetHotspot(spec: InstrumentSpec)
     fun gateway(spec: InstrumentSpec): String?
     fun setGateway(spec: InstrumentSpec, gateway: String)
     fun displayArea(spec: InstrumentSpec): OutputDisplayArea

@@ -132,8 +132,10 @@ class ProjectionEngineTest {
         override fun setVehicleLabel(label: String) { this.label = label.trim().take(40) }
         override fun targetFor(spec: InstrumentSpec): PeerTarget? = target
         override fun rememberTarget(spec: InstrumentSpec, target: PeerTarget) { this.target = target }
+        override fun forgetTarget(spec: InstrumentSpec) { target = null }
         override fun rememberedHotspot(spec: InstrumentSpec): String? = hotspot
         override fun rememberHotspot(spec: InstrumentSpec, identity: String) { hotspot = identity }
+        override fun forgetHotspot(spec: InstrumentSpec) { hotspot = null }
         override fun gateway(spec: InstrumentSpec): String? = gateway
         override fun setGateway(spec: InstrumentSpec, gateway: String) { this.gateway = gateway }
         override fun displayArea(spec: InstrumentSpec): OutputDisplayArea = area
@@ -933,13 +935,14 @@ class ProjectionEngineTest {
         h.hotspot.current = apInfo()
         val credentials = HotspotCredentials("EASYCONN_5G-827265", "12345678")
         h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        val beforeDisconnect = h.hotspotConnector.disconnects
         h.hotspotConnector.emitConnected(credentials.ssid)
         h.pump()
         h.advance(500)
         assertTrue(h.engine.state.value.connected)
         h.dispatch(ProjectionAction.DisconnectInstrument)
         assertFalse(h.engine.state.value.connected)
-        assertEquals(1, h.hotspotConnector.disconnects)
+        assertEquals(beforeDisconnect + 1, h.hotspotConnector.disconnects)
         assertEquals(HotspotState.Idle, h.engine.state.value.hotspotState)
 
         h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
@@ -957,12 +960,13 @@ class ProjectionEngineTest {
         h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = true))
         assertTrue(h.engine.state.value.hotspotState is HotspotState.Connecting)
         assertTrue(h.engine.state.value.instrumentConnecting)
+        val beforeStop = h.hotspotConnector.disconnects
         h.dispatch(ProjectionAction.StopCarLife)
         h.dispatch(ProjectionAction.DisconnectInstrument)
         h.dispatch(ProjectionAction.ResetHotspotState)
         var state = h.engine.state.value
         assertEquals(HotspotState.Idle, state.hotspotState)
-        assertEquals(1, h.hotspotConnector.disconnects)
+        assertEquals(beforeStop + 1, h.hotspotConnector.disconnects)
         assertFalse(state.instrumentConnecting)
         // Late callbacks from the cancelled Wi-Fi request must not revive the connection.
         h.hotspotConnector.emitConnected(credentials.ssid)
@@ -1046,6 +1050,105 @@ class ProjectionEngineTest {
         assertTrue(state.outputRunning)
         assertEquals(2, h.output.sessions.size)
         assertTrue(h.lastMedia().outputEnabled)
+    }
+
+    @Test
+    fun newHotspotConnectionReplacesSavedP2pWithoutConflict() = runTest {
+        val h = harness { client -> client.target = target }
+        h.dispatch(ProjectionAction.StartCarLife(CarLifeHostCatalog.OPPO, withInstrument = true, canReconnect = true))
+        h.transport.emitRoute(route())
+        h.pump()
+        assertTrue(h.engine.state.value.connected)
+        assertEquals(LinkKind.P2P, h.engine.state.value.link.kind)
+        assertEquals("EASYCONN_5G-ABC", h.engine.state.value.savedConnectionName)
+        assertTrue(h.engine.state.value.savedConnectionIsP2p)
+        assertEquals(1, h.output.sessions.size)
+
+        val ap = apInfo(ssid = "DIRECT-go-EASYCONN_5G-827265")
+        h.hotspot.current = ap
+        val credentials = HotspotCredentials("DIRECT-go-EASYCONN_5G-827265", "12345678")
+        val disconnectsBefore = h.hotspotConnector.disconnects
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials, fromQr = false))
+        // Old P2P route is cleared immediately so the new hotspot join is not blocked.
+        assertFalse(h.engine.state.value.connected)
+        assertFalse(h.engine.state.value.outputRunning)
+        assertTrue(h.output.sessions[0].stopped)
+        assertTrue(h.hotspotConnector.disconnects > disconnectsBefore)
+
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        h.advance(500)
+        var state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+        assertEquals(HotspotState.Idle, state.hotspotState)
+        assertNull(h.settings.target)
+        assertEquals(
+            "DIRECT-go-EASYCONN_5G-827265/aa:b5:8e:82:72:65/192.168.43.1",
+            h.settings.hotspot,
+        )
+        assertEquals("DIRECT-go-EASYCONN_5G-827265", state.savedConnectionName)
+        assertFalse(state.savedConnectionIsP2p)
+        // Late P2P callbacks from the replaced connection must not tear down the hotspot route.
+        h.transport.emitRoute(null)
+        h.transport.emitStatus("已断开 P2P", connecting = false)
+        h.pump()
+        state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+    }
+
+    @Test
+    fun switchingToAnotherHotspotReplacesRememberedIdentity() = runTest {
+        val h = harness()
+        val first = HotspotCredentials("DIRECT-go-EASYCONN_5G-111111", "12345678")
+        h.hotspot.current = apInfo(ssid = "DIRECT-go-EASYCONN_5G-111111", bssid = "aa:bb:cc:dd:ee:11")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(first))
+        h.hotspotConnector.emitConnected(first.ssid)
+        h.pump()
+        h.advance(500)
+        assertTrue(h.engine.state.value.connected)
+        assertEquals("DIRECT-go-EASYCONN_5G-111111", h.engine.state.value.savedConnectionName)
+
+        val second = HotspotCredentials("DIRECT-go-EASYCONN_5G-222222", "12345678")
+        h.hotspot.current = apInfo(ssid = "DIRECT-go-EASYCONN_5G-222222", bssid = "aa:bb:cc:dd:ee:22")
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(second, fromQr = true))
+        assertFalse(h.engine.state.value.connected)
+        h.hotspotConnector.emitConnected(second.ssid)
+        h.pump()
+        h.advance(500)
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.HOTSPOT, state.link.kind)
+        assertEquals(
+            "DIRECT-go-EASYCONN_5G-222222/aa:bb:cc:dd:ee:22/192.168.43.1",
+            h.settings.hotspot,
+        )
+        assertEquals("DIRECT-go-EASYCONN_5G-222222", state.savedConnectionName)
+        assertNull(h.settings.target)
+    }
+
+    @Test
+    fun newP2pConnectionReplacesRememberedHotspot() = runTest {
+        val h = harness()
+        val credentials = HotspotCredentials("DIRECT-go-EASYCONN_5G-827265", "12345678")
+        h.hotspot.current = apInfo()
+        h.dispatch(ProjectionAction.ConnectHotspotCredentials(credentials))
+        h.hotspotConnector.emitConnected(credentials.ssid)
+        h.pump()
+        h.advance(500)
+        assertEquals("DIRECT-go-EASYCONN_5G-827265", h.engine.state.value.savedConnectionName)
+
+        h.dispatch(ProjectionAction.DisconnectInstrument)
+        h.transport.emitRoute(route())
+        h.pump()
+        val state = h.engine.state.value
+        assertTrue(state.connected)
+        assertEquals(LinkKind.P2P, state.link.kind)
+        assertNull(h.settings.hotspot)
+        assertEquals(target, h.settings.target)
+        assertEquals("EASYCONN_5G-ABC", state.savedConnectionName)
+        assertTrue(state.savedConnectionIsP2p)
     }
 
     @Test

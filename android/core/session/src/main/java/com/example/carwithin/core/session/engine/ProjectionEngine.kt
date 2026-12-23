@@ -645,6 +645,9 @@ class ProjectionEngine(
             stopOutput()
             linkCoordinator.disconnect()
         }
+        // Release any previous hotspot join request / scan callbacks before joining a new AP so
+        // replacing a saved connection does not keep the old network bound or deliver late events.
+        deps.hotspotConnector.disconnect()
         record("正在连接热点 ${credentials.ssid}")
         publish { it.copy(hotspotState = HotspotState.Connecting(credentials.ssid, fromQr)) }
         deps.hotspotConnector.connect(credentials)
@@ -668,7 +671,7 @@ class ProjectionEngine(
         val ap = deps.hotspotDetector.current(spec)
         if (ap != null) {
             linkCoordinator.connectInstrumentAp(ap)
-            if (linkCoordinator.route != null) {
+            if (linkCoordinator.apRoute && linkCoordinator.route != null) {
                 publish { it.copy(hotspotState = HotspotState.Idle) }
                 record("已连接仪表热点 · ${ap.label}")
                 emit(ProjectionEffect.ShowToast("已连接仪表热点 · ${ap.ssid ?: ssid}"))

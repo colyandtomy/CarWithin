@@ -127,6 +127,14 @@ class SettingsRepositoryTest {
         assertTrue(settings.showAllP2pDevices())
         assertEquals(target, settings.targetFor(KymcoH150Spec))
         assertEquals(OutputDisplayArea(8, 16, 24, 32), settings.displayArea(KymcoH150Spec))
+
+        settings.forgetTarget(KymcoH150Spec)
+        settings.forgetHotspot(KymcoH150Spec)
+        assertEquals(null, settings.targetFor(KymcoH150Spec))
+        assertEquals(null, settings.rememberedHotspot(KymcoH150Spec))
+        assertEquals(null, store.values["target_name_KYMCO_H150"])
+        assertEquals(null, store.values["target_mac_KYMCO_H150"])
+        assertEquals(null, store.values["hotspot_KYMCO_H150"])
     }
 
     @Test
