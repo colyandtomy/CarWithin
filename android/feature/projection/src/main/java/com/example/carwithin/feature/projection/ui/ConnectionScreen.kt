@@ -2,6 +2,7 @@ package com.example.carwithin.feature.projection.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,40 +77,42 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // 连接信息：展示并管理已保存连接（建立/断开/删除）
+            // 连接信息：无已保存连接时仅显示占位文案；有已保存连接时展示信息并可建立/取消/断开/删除
             SectionCard {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val hasSaved = ui.savedConnectionName != null
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                val hasSaved = ui.savedConnectionName != null
+                if (!hasSaved) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 26.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            CardLabel("当前已保存连接")
-                            Text(
-                                ui.savedConnectionName ?: "尚未保存连接",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                ui.savedConnectionKind ?: "扫码或连接仪表热点后会自动保存",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        if (hasSaved) {
-                            StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
-                        }
-                    }
-                    if (!hasSaved) {
                         Text(
-                            "点击右上角扫码连接，或在下方扫描并选择仪表热点，连接成功后会自动保存。",
-                            style = MaterialTheme.typography.bodySmall,
+                            "尚未连接车机",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    // 此卡片只管理已保存的连接：首次扫描连接在成功保存前由下方 Wi-Fi Direct
-                    // 列表展示进度，不在此处出现取消/断开操作。
-                    if (hasSaved) {
+                } else {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                CardLabel("当前已保存连接")
+                                Text(
+                                    ui.savedConnectionName.orEmpty(),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                ui.savedConnectionKind?.let { kind ->
+                                    Text(
+                                        kind,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
+                        }
                         val active = state.connected || state.instrumentConnecting
                         Row(
                             Modifier.fillMaxWidth(),
@@ -202,31 +205,38 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
 
                             val connectingSsid = ui.hotspotConnectingSsid
                             if (state.instrumentConnecting) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    ProgressRing(size = 20.dp, strokeWidth = 2.dp)
-                                    Column(
-                                        Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Text(
-                                            if (connectingSsid != null) "正在连接仪表热点" else "正在连接仪表",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                        Text(
-                                            if (connectingSsid != null) {
-                                                "正在连接 $connectingSsid…"
-                                            } else {
-                                                state.connectionText.takeIf {
-                                                    it.isNotBlank() && it != "仪表未连接"
-                                                } ?: "正在连接仪表…"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant,
-                                        )
+                                        ProgressRing(size = 20.dp, strokeWidth = 2.dp)
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                if (connectingSsid != null) "正在连接仪表热点" else "正在连接仪表",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                            )
+                                            Text(
+                                                if (connectingSsid != null) {
+                                                    "正在连接 $connectingSsid…"
+                                                } else {
+                                                    state.connectionText.takeIf {
+                                                        it.isNotBlank() && it != "仪表未连接"
+                                                    } ?: "正在连接仪表…"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
                                     }
+                                    OutlineButton(
+                                        text = "取消连接",
+                                        onClick = actions::disconnectInstrument,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 }
                             }
 
