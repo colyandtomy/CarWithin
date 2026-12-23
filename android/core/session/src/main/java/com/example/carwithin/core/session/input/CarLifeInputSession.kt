@@ -83,6 +83,7 @@ class CarLifeInputSession(
     private var lastReport = 0L
     private var lastReceived = 0L
     private var lastRendered = 0L
+    @Volatile
     private var lastRequested = 0L
 
     val hasPicture: Boolean get() = pictureReady
@@ -115,7 +116,10 @@ class CarLifeInputSession(
     }
 
     fun requestFrame() {
-        if (!link.isClosed) link.requestKeyframe()
+        if (!link.isClosed) {
+            lastRequested = clock.elapsedMs()
+            link.requestKeyframe()
+        }
     }
 
     fun touch(action: Int, x: Int, y: Int): Boolean = link.touch(action, x, y)
@@ -201,7 +205,7 @@ class CarLifeInputSession(
         lastRendered = rendered
         previewLog(description + " · 解码输入丢帧 " + result.droppedFrames)
         post { events.onVideoStats(this, description, actualWidth, actualHeight, receivedFps, previewFps) }
-        if (result.needsKeyFrame && now - lastRequested >= 3000) {
+        if (result.needsKeyFrame && now - lastRequested >= 1000) {
             lastRequested = now
             protocolExecutor.execute { requestFrame() }
         }

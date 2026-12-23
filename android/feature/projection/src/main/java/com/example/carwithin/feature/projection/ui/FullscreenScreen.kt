@@ -47,7 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.example.carwithin.core.designsystem.R as DesignR
 import com.example.carwithin.core.designsystem.component.FullscreenDrawerAction
 import com.example.carwithin.feature.projection.ProjectionActions
@@ -58,10 +58,37 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
+fun FullscreenScreen(
+    ui: ProjectionUiState,
+    actions: ProjectionActions,
+    previewHost: PreviewHostState,
+) {
     val state = ui.session
-    val floatingPreview = ui.floatingPreview
-    val immersive = ui.bound && !floatingPreview
+    BoxWithConstraints(Modifier.fillMaxSize().background(UiColor(0xFF030819))) {
+        val videoRatio = state.width.toFloat() / state.height.coerceAtLeast(1)
+        val containerRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else videoRatio
+        val fit = if (containerRatio > videoRatio) {
+            Modifier.fillMaxHeight().aspectRatio(videoRatio, matchHeightConstraintsFirst = true)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(videoRatio)
+        }
+        Box(fit.align(Alignment.Center)) {
+            PreviewSlotBox(
+                host = previewHost,
+                kind = PreviewSlotKind.Fullscreen,
+                active = true,
+                radius = 0.dp,
+                border = null,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** Drawer, hint and gesture chrome rendered above the shared preview in immersive fullscreen. */
+@Composable
+fun FullscreenOverlay(ui: ProjectionUiState, actions: ProjectionActions) {
+    val state = ui.session
     var menuOpen by remember { mutableStateOf(false) }
     // 0 = drawer fully hidden, 1 = fully open. Dragging snaps this value so the drawer follows the finger;
     // releasing animates it to the nearest settled state.
@@ -81,12 +108,7 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         }
     }
     var menuHint by remember { mutableStateOf(false) }
-    LaunchedEffect(immersive) {
-        if (!immersive) {
-            setMenuOpen(false, animate = false)
-            menuHint = false
-            return@LaunchedEffect
-        }
+    LaunchedEffect(Unit) {
         if (!ui.environment.fullscreenDrawerHintSeen) {
             actions.markFullscreenHintSeen()
             menuHint = true
@@ -94,20 +116,19 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             menuHint = false
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(UiColor(0xFF030819))) {
+    BoxWithConstraints(Modifier.fillMaxSize().zIndex(3f)) {
+        val hostMaxWidth = maxWidth
+        val hostMaxHeight = maxHeight
         val videoRatio = state.width.toFloat() / state.height.coerceAtLeast(1)
-        val containerRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else videoRatio
+        val containerRatio = if (hostMaxHeight > 0.dp) hostMaxWidth / hostMaxHeight else videoRatio
         val fit = if (containerRatio > videoRatio) {
             Modifier.fillMaxHeight().aspectRatio(videoRatio, matchHeightConstraintsFirst = true)
         } else {
             Modifier.fillMaxWidth().aspectRatio(videoRatio)
         }
         Box(fit.align(Alignment.Center)) {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = { PreviewView(it, actions) })
-        }
-        if (!floatingPreview) {
-            val drawerWidth = (maxWidth * 0.38f).coerceAtMost(360.dp)
-                .coerceAtLeast(minOf(280.dp, maxWidth * 0.86f))
+            val drawerWidth = (hostMaxWidth * 0.38f).coerceAtMost(360.dp)
+                .coerceAtLeast(minOf(280.dp, hostMaxWidth * 0.86f))
             val density = LocalDensity.current
             val drawerWidthPx = with(density) { drawerWidth.toPx() }
             val openThreshold = with(density) { 24.dp.toPx() }

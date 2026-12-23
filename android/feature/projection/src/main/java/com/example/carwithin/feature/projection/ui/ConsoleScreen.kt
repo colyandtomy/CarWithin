@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.example.carwithin.core.designsystem.R as DesignR
 import com.example.carwithin.core.designsystem.component.LogPanel
 import com.example.carwithin.core.designsystem.component.OutlineButton
@@ -59,19 +62,35 @@ fun ConsoleScreen(
     ui: ProjectionUiState,
     actions: ProjectionActions,
     showLiveSurface: Boolean,
+    previewHost: PreviewHostState,
 ) {
     val state = ui.session
     val colors = MaterialTheme.colorScheme
     var logsExpanded by remember { mutableStateOf(false) }
+    DisposableEffect(previewHost) {
+        onDispose { previewHost.updateConsoleViewport(null) }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TabTitleBar("控制台")
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { coordinates ->
+                    val topLeft = coordinates.positionInRoot()
+                    previewHost.updateConsoleViewport(
+                        Rect(
+                            topLeft.x,
+                            topLeft.y,
+                            topLeft.x + coordinates.size.width,
+                            topLeft.y + coordinates.size.height,
+                        ),
+                    )
+                }
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // 车联组件：预览与状态标识
-            PreviewBox(ui, actions, showLiveSurface)
+            PreviewBox(ui, showLiveSurface, previewHost)
 
             val linking = state.connecting || state.hotspotState is HotspotState.Connecting
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,8 +181,8 @@ fun ConsoleScreen(
 @Composable
 private fun PreviewBox(
     ui: ProjectionUiState,
-    actions: ProjectionActions,
     showLiveSurface: Boolean,
+    previewHost: PreviewHostState,
 ) {
     val state = ui.session
     val live = state.carLifeRunning
@@ -177,7 +196,16 @@ private fun PreviewBox(
     ) {
         if (live) {
             if (showLiveSurface) {
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = { PreviewView(it, actions) })
+                // The shared preview sits above the card once a picture is ready; while waiting it stays
+                // behind this opaque card so the loading overlay remains visible.
+                PreviewSlotBox(
+                    host = previewHost,
+                    kind = PreviewSlotKind.Console,
+                    active = hasPicture,
+                    radius = 16.dp,
+                    border = Primary,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
             if (!hasPicture) {
                 Column(

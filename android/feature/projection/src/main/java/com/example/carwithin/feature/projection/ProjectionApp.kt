@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.example.carwithin.core.designsystem.R as DesignR
@@ -65,9 +67,12 @@ import com.example.carwithin.feature.projection.ui.AboutScreen
 import com.example.carwithin.feature.projection.ui.ComponentsScreen
 import com.example.carwithin.feature.projection.ui.ConnectionScreen
 import com.example.carwithin.feature.projection.ui.ConsoleScreen
+import com.example.carwithin.feature.projection.ui.FullscreenOverlay
 import com.example.carwithin.feature.projection.ui.FullscreenScreen
 import com.example.carwithin.feature.projection.ui.HomeScreen
 import com.example.carwithin.feature.projection.ui.PermissionsScreen
+import com.example.carwithin.feature.projection.ui.PreviewHost
+import com.example.carwithin.feature.projection.ui.PreviewHostState
 import com.example.carwithin.feature.projection.ui.ScanScreen
 import com.example.carwithin.feature.projection.ui.SettingsScreen
 import com.example.carwithin.feature.projection.ui.SoundScreen
@@ -84,6 +89,7 @@ fun ProjectionApp(
     val navigation by viewModel.navigation.collectAsState()
     val actions: ProjectionActions = viewModel
     val page = navigation.current
+    val previewHost = remember { PreviewHostState() }
 
     val inFullscreen = ui.bound && (page == Screen.Fullscreen || ui.floatingPreview)
     val previewVisible = inFullscreen ||
@@ -127,20 +133,20 @@ fun ProjectionApp(
         onDispose { windowEffects.updateOrientation(false) }
     }
 
-    if (inFullscreen) {
-        FullscreenScreen(ui, actions)
-        return
-    }
-
-    Box(Modifier.fillMaxSize().background(Background)) {
-        if (page.isOnboarding()) {
+    Box(
+        Modifier.fillMaxSize().background(Background)
+            .onGloballyPositioned { previewHost.updateRootOrigin(it.positionInRoot()) },
+    ) {
+        if (inFullscreen) {
+            FullscreenScreen(ui, actions, previewHost)
+        } else if (page.isOnboarding()) {
             AnimatedContent(
                 targetState = page,
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 transitionSpec = { pageTransition(navigation) },
                 label = "onboarding transition",
             ) { visiblePage ->
-                ScreenContent(visiblePage, ui, actions, navigation, showLiveSurface = false)
+                ScreenContent(visiblePage, ui, actions, navigation, showLiveSurface = false, previewHost = previewHost)
             }
         } else {
             Scaffold(
@@ -164,33 +170,42 @@ fun ProjectionApp(
                         actions,
                         navigation,
                         showLiveSurface = visiblePage == page && visiblePage == Screen.Console,
+                        previewHost = previewHost,
                     )
                 }
             }
         }
 
-        AnimatedVisibility(
-            visible = toastVisible,
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(horizontal = 24.dp)
-                .then(
-                    if (page.isTab()) Modifier.padding(bottom = 96.dp)
-                    else Modifier.navigationBarsPadding().padding(bottom = 32.dp)
-                ),
-            enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 2 },
-            exit = fadeOut(tween(200)),
-            label = "toast",
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = ToastBackground,
-                contentColor = ToastText,
+        // Shared PreviewView stays composed at the root so its Surface and decoder survive page changes.
+        PreviewHost(previewHost, actions)
+        if (immersiveFullscreen) {
+            FullscreenOverlay(ui, actions)
+        }
+
+        if (!inFullscreen) {
+            AnimatedVisibility(
+                visible = toastVisible,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp)
+                    .then(
+                        if (page.isTab()) Modifier.padding(bottom = 96.dp)
+                        else Modifier.navigationBarsPadding().padding(bottom = 32.dp)
+                    ),
+                enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 2 },
+                exit = fadeOut(tween(200)),
+                label = "toast",
             ) {
-                Text(
-                    toastText,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ToastBackground,
+                    contentColor = ToastText,
+                ) {
+                    Text(
+                        toastText,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
     }
@@ -221,10 +236,11 @@ private fun ScreenContent(
     actions: ProjectionActions,
     navigation: NavigationState,
     showLiveSurface: Boolean,
+    previewHost: PreviewHostState,
 ) {
     when (page) {
         Screen.Home -> HomeScreen(ui, actions)
-        Screen.Console -> ConsoleScreen(ui, actions, showLiveSurface)
+        Screen.Console -> ConsoleScreen(ui, actions, showLiveSurface, previewHost)
         Screen.Settings -> SettingsScreen(ui, actions)
         Screen.Welcome -> WelcomeScreen(actions)
         Screen.Permissions -> PermissionsScreen(ui, actions, navigation.onboardingManagement)
