@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>控制台</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .ptitle { font-size: 13px; color: var(--on-surface-variant); margin: 4px 0 8px; }
+  .action-grid .btn { padding: 0 10px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+    <div class="topbar">
+      <div class="grow"><div class="tb-title">控制台</div><div class="tb-sub">OPPO Car+ · EASYCONN_5G-8F2A</div></div>
+      <span class="badge" id="svcBadge">服务未启动</span>
+    </div>
+
+    <div class="content">
+      <div class="ptitle">车联组件预览</div>
+      <div class="preview-box" id="preview">
+        <div class="pb-live" style="display:none" id="live"><i></i>LIVE</div>
+        <span data-icon="motor" data-size="46" style="opacity:.4"></span>
+        <span id="previewText">暂无实时画面</span>
+      </div>
+
+      <div class="ptitle mt16">连接日志</div>
+      <div class="log-box" id="logBox">
+        <div class="log-line"><span class="lt">[14:12:03]</span> 初始化 CarWithin 服务</div>
+        <div class="log-line"><span class="lt">[14:12:04]</span> 检测到系统级组件：<span class="lok">OPPO Car+</span></div>
+        <div class="log-line"><span class="lt">[14:12:05]</span> 百度 CarLife 协议栈就绪</div>
+        <div class="log-line"><span class="lt">[14:12:06]</span> 等待车机连接…</div>
+      </div>
+
+      <div class="ptitle mt16">操作</div>
+      <div class="action-grid">
+        <button class="btn btn-primary" id="svcBtn" onclick="toggleService()">启动服务</button>
+        <button class="btn btn-outline" id="castBtn" onclick="toggleCast()">开始投屏</button>
+        <button class="btn btn-outline" onclick="testPattern()">测试图</button>
+        <button class="btn btn-outline" onclick="disconnect()">断开连接</button>
+        <button class="btn btn-outline" onclick="toast('已进入全屏模式（演示）')">全屏显示</button>
+        <button class="btn btn-outline" onclick="toast('已进入悬浮窗（演示）')">悬浮窗</button>
+        <button class="btn btn-outline" onclick="go('connection-settings.html')">连接设置</button>
+        <button class="btn btn-outline" onclick="clearLog()">清除日志</button>
+      </div>
+    </div>
+
+    <div class="bottom-nav" data-nav="console"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+  var running = false, casting = false;
+
+  function log(msg, cls){
+    var box = document.getElementById('logBox');
+    var d = document.createElement('div');
+    d.className = 'log-line';
+    var t = new Date();
+    var ts = String(t.getHours()).padStart(2,'0') + ':' + String(t.getMinutes()).padStart(2,'0') + ':' + String(t.getSeconds()).padStart(2,'0');
+    d.innerHTML = '<span class="lt">[' + ts + ']</span> <span class="' + (cls||'') + '">' + msg + '</span>';
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function toggleService(){
+    running = !running;
+    var b = document.getElementById('svcBtn');
+    b.textContent = running ? '停止服务' : '启动服务';
+    b.classList.toggle('btn-primary', running);
+    b.classList.toggle('btn-outline', !running);
+    document.getElementById('svcBadge').textContent = running ? '服务运行中' : '服务未启动';
+    log(running ? '车联服务已启动' : '车联服务已停止', running ? 'lok' : 'lwarn');
+  }
+
+  function toggleCast(){
+    casting = !casting;
+    var b = document.getElementById('castBtn');
+    b.textContent = casting ? '停止投屏' : '开始投屏';
+    b.classList.toggle('btn-primary', casting);
+    b.classList.toggle('btn-outline', !casting);
+    document.getElementById('preview').classList.toggle('on', casting);
+    document.getElementById('live').style.display = casting ? 'flex' : 'none';
+    document.getElementById('previewText').textContent = casting ? '实时画面投射中' : '暂无实时画面';
+    log(casting ? '投屏已开始，画面同步中' : '投屏已停止', casting ? 'lok' : 'lwarn');
+  }
+
+  function testPattern(){ log('已推送测试图到车机', 'lok'); toast('测试图已推送（演示）'); }
+  function disconnect(){ log('与车机的连接已断开', 'lwarn'); toast('已断开连接（演示）'); }
+  function clearLog(){ document.getElementById('logBox').innerHTML = ''; log('日志已清空'); }
+</script>
+</body>
+</html>

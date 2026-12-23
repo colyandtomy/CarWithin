@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>设置</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+    <div class="topbar"><div class="grow"><div class="tb-title">设置</div></div></div>
+
+    <div class="content">
+      <div class="settings-group-title">车辆与连接</div>
+      <div class="settings-card">
+        <button class="list-item" onclick="toast('车辆：光阳 H150 · 25款')">
+          <span class="li-icon"><span data-icon="motor"></span></span>
+          <span class="li-main"><span class="li-title">车辆信息</span><span class="li-desc">光阳 H150 · 25款</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="go('connection-settings.html')">
+          <span class="li-icon"><span data-icon="wifi"></span></span>
+          <span class="li-main"><span class="li-title">连接设置</span><span class="li-desc">SSID、P2P / 热点、端口</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="go('console.html')">
+          <span class="li-icon"><span data-icon="console"></span></span>
+          <span class="li-main"><span class="li-title">详细车联设置</span><span class="li-desc">控制台中的运行时连接管理</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+      </div>
+
+      <div class="settings-group-title">CarLife 与导航</div>
+      <div class="settings-card">
+        <button class="list-item" onclick="toast('声音设置（演示）')">
+          <span class="li-icon"><span data-icon="phone"></span></span>
+          <span class="li-main"><span class="li-title">声音设置</span><span class="li-desc">导航播报与媒体音量</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="toast('导航设置（演示）')">
+          <span class="li-icon"><span data-icon="location"></span></span>
+          <span class="li-main"><span class="li-title">导航偏好</span><span class="li-desc">默认地图与投屏行为</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+      </div>
+
+      <div class="settings-group-title">权限与组件</div>
+      <div class="settings-card">
+        <button class="list-item" onclick="go('permissions.html')">
+          <span class="li-icon"><span data-icon="shield"></span></span>
+          <span class="li-main"><span class="li-title">权限管理</span><span class="li-desc">查看并授予必要权限</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="go('components.html')">
+          <span class="li-icon"><span data-icon="carlife"></span></span>
+          <span class="li-main"><span class="li-title">车联组件</span><span class="li-desc">检测系统级组件与兜底项</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="go('welcome.html')">
+          <span class="li-icon"><span data-icon="help"></span></span>
+          <span class="li-main"><span class="li-title">重新查看引导</span><span class="li-desc">欢迎 · 权限 · 组件</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+      </div>
+
+      <div class="settings-group-title">通用</div>
+      <div class="settings-card">
+        <button class="list-item" onclick="toast('用户名：骑士')">
+          <span class="li-icon"><span data-icon="edit"></span></span>
+          <span class="li-main"><span class="li-title">用户名</span><span class="li-desc">骑士</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="toast('主题：MD3 暗色 · 红黑灰')">
+          <span class="li-icon"><span data-icon="star"></span></span>
+          <span class="li-main"><span class="li-title">主题</span><span class="li-desc">MD3 暗色 · 红黑灰</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+        <button class="list-item" onclick="toast('CarWithin · 版本 1.0（演示）')">
+          <span class="li-icon"><span data-icon="info"></span></span>
+          <span class="li-main"><span class="li-title">关于</span><span class="li-desc">版本 1.0</span></span>
+          <span class="li-arrow"><span data-icon="arrow"></span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="bottom-nav" data-nav="settings"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>扫码连接</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+    <div class="topbar">
+      <button class="icon-btn" onclick="go('connect-method.html')"><span data-icon="back"></span></button>
+      <div class="grow"><div class="tb-title">扫码连接</div></div>
+      <button class="icon-btn" onclick="toast('手电筒已开启（演示）')"><span data-icon="power"></span></button>
+    </div>
+
+    <div class="content">
+      <div class="scan-view">
+        <div class="scan-frame">
+          <span class="c1"></span><span class="c2"></span><span class="c3"></span><span class="c4"></span>
+          <div class="scan-line"></div>
+        </div>
+      </div>
+      <div class="hint">将仪表盘上的 Wi-Fi 二维码放入框内<br>自动识别车机热点 SSID 与连接参数</div>
+      <div class="spacer"></div>
+      <button class="btn btn-outline btn-block" onclick="go('connection-settings.html')">手动输入替代</button>
+      <button class="btn btn-primary btn-block mt8" id="simBtn" onclick="simulate()">模拟识别二维码</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+  function simulate(){
+    var b = document.getElementById('simBtn');
+    if (b.disabled) return;
+    b.disabled = true;
+    b.textContent = '识别中…';
+    setTimeout(function(){
+      toast('识别成功：EASYCONN_5G-8F2A');
+      setTimeout(function(){ go('home-configured.html'); }, 900);
+    }, 1400);
+  }
+</script>
+</body>
+</html>

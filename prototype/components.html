@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>组件检查</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .comp-scroll { flex: 1; overflow-y: auto; padding: 6px 24px; scrollbar-width: none; }
+  .comp-scroll::-webkit-scrollbar { display: none; }
+  .check-note { font-size: 11px; color: #B3B3B3; line-height: 1.6; margin: 12px 0 4px; }
+  .onboard-actions { padding: 14px 24px 26px; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+    <div class="topbar">
+      <div class="grow">
+        <div class="tb-title">车联组件检查</div>
+        <div class="tb-sub">检测本机可用的系统级车联组件</div>
+      </div>
+    </div>
+
+    <div class="comp-scroll">
+      <div class="check-note">CarWithin 直接调用下列厂商预置的系统级组件；底层走百度 CarLife 协议，无需单独安装。</div>
+      <div class="comp-item">
+        <div class="ci-logo">OPPO</div>
+        <div class="ci-main"><div class="ci-title">OPPO Car+</div><div class="ci-desc">CarLife 组件就绪</div></div>
+        <div class="check-circle"><span data-icon="check" data-size="15"></span></div>
+      </div>
+      <div class="comp-item">
+        <div class="ci-logo">MI</div>
+        <div class="ci-main"><div class="ci-title">小米 CarWith</div><div class="ci-desc">已检测到</div></div>
+        <div class="check-circle"><span data-icon="check" data-size="15"></span></div>
+      </div>
+      <div class="comp-item">
+        <div class="ci-logo">vivo</div>
+        <div class="ci-main"><div class="ci-title">vivo Jovi InCar</div><div class="ci-desc">未检测到</div></div>
+        <span class="perm-granted-tag">未安装</span>
+      </div>
+      <div class="comp-item">
+        <div class="ci-logo">HONOR</div>
+        <div class="ci-main"><div class="ci-title">荣耀车联</div><div class="ci-desc">未检测到</div></div>
+        <span class="perm-granted-tag">未安装</span>
+      </div>
+
+      <div class="perm-group-title">兜底方案</div>
+      <div class="comp-item">
+        <div class="ci-logo">百度</div>
+        <div class="ci-main"><div class="ci-title">百度 CarLife+</div><div class="ci-desc">系统组件不可用 / 荣耀转换盒冲突时安装</div></div>
+        <button class="btn btn-outline btn-sm" onclick="toast('已跳转下载页（演示）')">安装</button>
+      </div>
+    </div>
+
+    <div class="onboard-actions">
+      <button class="btn btn-primary btn-block" onclick="go('home-unconfigured.html')">完成</button>
+      <button class="btn-text muted" onclick="go('home-unconfigured.html')">跳过引导</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

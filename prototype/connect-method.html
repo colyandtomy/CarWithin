@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>配置连接 · 选择方式</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .greet { font-size: 18px; font-weight: 500; margin: 18px 0 14px; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+
+    <div class="content" style="padding-top:10px">
+      <div class="flex-between">
+        <div>
+          <div style="font-size:20px;font-weight:500">CarWithin</div>
+          <div style="font-size:12px;color:var(--on-surface-variant);margin-top:2px">2026年12月22日 星期一 14:13</div>
+        </div>
+        <span class="badge">MD3 暗色</span>
+      </div>
+      <div class="greet">上午好，骑士</div>
+
+      <div class="card vehicle-card">
+        <div class="vc-info">
+          <div class="card-title">我的座驾</div>
+          <div class="vc-name">光阳 H150</div>
+          <div class="vc-sub">25款 · 仪表投屏</div>
+        </div>
+        <div class="vc-image">
+          <div class="center"><span data-icon="motor" data-size="120"></span><div style="margin-top:6px">车型图片占位</div></div>
+        </div>
+      </div>
+
+      <div class="card conn-card">
+        <div class="section-label">车联组件</div>
+        <div class="comp-row"><span class="dot-red"></span><span class="comp-name">OPPO Car+</span><span class="badge" style="margin-left:auto">系统级</span></div>
+        <div class="divider"></div>
+        <div class="section-label">车机信息</div>
+        <div class="row"><div class="ssid-empty">尚未配置连接</div><span class="badge">未连接</span></div>
+        <div class="divider"></div>
+        <button class="btn btn-primary btn-block" onclick="openSheet()">配置连接</button>
+      </div>
+    </div>
+
+    <div class="bottom-nav" data-nav="home"></div>
+
+    <!-- 底部弹层：询问连接方式 -->
+    <div class="sheet-mask" id="mask" onclick="if(event.target===this) closeSheet()">
+      <div class="sheet">
+        <h3>选择连接方式</h3>
+        <div class="sheet-sub">扫码仪表二维码，或手动填写连接参数</div>
+        <button class="sheet-opt" onclick="go('scan.html')">
+          <span data-icon="qr" data-size="22"></span>
+          <span class="grow"><span style="font-size:14px">扫码连接</span><br><span style="font-size:11px;color:var(--on-surface-variant)">扫描仪表上的 Wi-Fi 二维码自动配置</span></span>
+          <span data-icon="arrow" data-size="18"></span>
+        </button>
+        <button class="sheet-opt" onclick="go('connection-settings.html')">
+          <span data-icon="edit" data-size="22"></span>
+          <span class="grow"><span style="font-size:14px">手动配置</span><br><span style="font-size:11px;color:var(--on-surface-variant)">前往设置中的连接页面填写参数</span></span>
+          <span data-icon="arrow" data-size="18"></span>
+        </button>
+        <button class="btn-text muted btn-block" onclick="closeSheet()">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+  function openSheet(){ document.getElementById('mask').style.display = 'flex'; }
+  function closeSheet(){ go('home-unconfigured.html'); }
+  document.addEventListener('DOMContentLoaded', function(){
+    document.getElementById('mask').style.display = 'flex';
+  });
+</script>
+</body>
+</html>

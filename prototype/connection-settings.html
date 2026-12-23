@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>连接设置</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+    <div class="topbar">
+      <button class="icon-btn" onclick="go('home-unconfigured.html')"><span data-icon="back"></span></button>
+      <div class="grow">
+        <div class="tb-title">连接设置</div>
+        <div class="tb-sub">设置 → 连接子页（控制台共用入口）</div>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="settings-group-title">连接方式</div>
+      <div class="card">
+        <div class="chip-row">
+          <span class="chip sel" id="mP2P" onclick="pick('p2p')">Wi-Fi P2P</span>
+          <span class="chip" id="mHotspot" onclick="pick('hotspot')">车机热点</span>
+        </div>
+        <div class="hint" style="text-align:left" id="modeHint">P2P 直连：不依赖路由器，适合仪表直连场景</div>
+      </div>
+
+      <div class="settings-group-title">车机参数</div>
+      <div class="card">
+        <div class="field">
+          <label>热点 SSID</label>
+          <input id="ssid" value="EASYCONN_5G-8F2A" placeholder="车机热点名称">
+        </div>
+        <div class="field">
+          <label>密码</label>
+          <input id="pwd" type="password" value="12345678" placeholder="车机热点密码">
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>服务端口</label>
+          <input id="port" value="8888" placeholder="默认 8888">
+        </div>
+      </div>
+
+      <div class="hint">保存后主页将切换为「已配置」状态，显示快速启动按钮。此页可从设置和控制台两处进入。</div>
+      <div class="spacer"></div>
+      <button class="btn btn-primary btn-block" onclick="save()">保存连接</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+  var mode = 'p2p';
+  function pick(m){
+    mode = m;
+    document.getElementById('mP2P').classList.toggle('sel', m === 'p2p');
+    document.getElementById('mHotspot').classList.toggle('sel', m === 'hotspot');
+    document.getElementById('modeHint').textContent = m === 'p2p'
+      ? 'P2P 直连：不依赖路由器，适合仪表直连场景'
+      : '热点模式：连接车机发出的 Wi-Fi 热点';
+  }
+  function save(){
+    var s = document.getElementById('ssid').value.trim();
+    if (!s) { toast('请填写热点 SSID'); return; }
+    toast('连接参数已保存');
+    setTimeout(function(){ go('home-configured.html'); }, 700);
+  }
+</script>
+</body>
+</html>

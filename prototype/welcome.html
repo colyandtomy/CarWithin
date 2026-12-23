@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>欢迎页</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+    <div class="onboard">
+      <div class="onboard-hero">
+        <div class="hero-mark"><span data-icon="motor" data-size="56"></span></div>
+        <div class="hero-title">CarWithin</div>
+        <div class="hero-desc">让手机成为光阳 H150 的 CarLife 车机端<br>连接、投屏、一路随行</div>
+        <div class="page-dots"><i class="on"></i><i></i><i></i></div>
+      </div>
+      <div class="onboard-actions">
+        <button class="btn btn-primary btn-block" onclick="go('permissions.html')">开始使用</button>
+        <button class="btn-text muted" onclick="go('home-unconfigured.html')">跳过引导</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

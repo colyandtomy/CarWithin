@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarWithin · UI 高保真原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Roboto", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: #0a0a0a; color: #fff; min-height: 100vh; padding: 40px 32px 64px;
+  }
+  .head { max-width: 1240px; margin: 0 auto 36px; }
+  .head h1 { font-size: 28px; font-weight: 500; }
+  .head h1 span { color: #FF5252; }
+  .head p { color: #B3B3B3; font-size: 14px; margin-top: 10px; line-height: 1.7; }
+  .head .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 16px; font-size: 12px; color: #B3B3B3; }
+  .head .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .group { max-width: 1240px; margin: 0 auto 40px; }
+  .group h2 { font-size: 15px; font-weight: 500; color: #FF5252; margin-bottom: 18px; padding-left: 10px; border-left: 3px solid #C62828; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
+  .tile { background: #141414; border: 1px solid #2A2A2A; border-radius: 16px; overflow: hidden; transition: border-color .2s, transform .2s; }
+  .tile:hover { border-color: #FF5252; transform: translateY(-4px); }
+  .frame { height: 400px; overflow: hidden; position: relative; background: #000; display: flex; justify-content: center; }
+  .frame iframe { width: 390px; height: 844px; border: 0; transform: scale(.52); transform-origin: top center; pointer-events: none; }
+  .tile .meta { padding: 14px 16px 16px; }
+  .tile .meta h3 { font-size: 14px; font-weight: 500; }
+  .tile .meta p { font-size: 11px; color: #888; margin-top: 5px; line-height: 1.5; min-height: 30px; }
+  .tile .meta a { display: inline-block; margin-top: 10px; font-size: 12px; color: #FF5252; text-decoration: none; border: 1px solid #C62828; border-radius: 999px; padding: 6px 14px; }
+  .tile .meta a:hover { background: #C62828; color: #fff; }
+  .badge-n { font-size: 10px; color: #888; border: 1px solid #333; border-radius: 6px; padding: 2px 7px; margin-left: 8px; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>CarWithin · <span>UI 高保真原型</span></h1>
+    <p>Material Design 3 暗色主题 · 红黑灰 + 白字 · 圆角矩形 / 圆形 / 胶囊 · 底部三 Tab 沉浸布局。每个页面均为独立 HTML，可单独打开；下方为缩略预览，点击「打开页面」查看并体验交互。</p>
+    <div class="legend">
+      <span><i style="background:#121212;border:1px solid #3A3A3A"></i>背景 #121212</span>
+      <span><i style="background:#1E1E1E"></i>卡片 #1E1E1E</span>
+      <span><i style="background:#C62828"></i>主按钮 #C62828</span>
+      <span><i style="background:#FF5252"></i>强调 #FF5252</span>
+      <span><i style="background:#FF8A80"></i>错误 #FF8A80</span>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>首次使用引导（三页，均可跳过）</h2>
+    <div class="grid">
+      <div class="tile">
+        <div class="frame"><iframe src="welcome.html"></iframe></div>
+        <div class="meta"><h3>欢迎页 <span class="badge-n">01</span></h3><p>产品名 + 一句话定位，开始 / 跳过。</p><a href="welcome.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="permissions.html"></iframe></div>
+        <div class="meta"><h3>权限检查 <span class="badge-n">02</span></h3><p>分层展示：已授予 / 授予 / 去设置，按 API 切换。</p><a href="permissions.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="components.html"></iframe></div>
+        <div class="meta"><h3>组件检查 <span class="badge-n">03</span></h3><p>检测系统级车联组件，百度 CarLife+ 为兜底项。</p><a href="components.html" target="_blank">打开页面</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>主页（按配置状态两态）</h2>
+    <div class="grid">
+      <div class="tile">
+        <div class="frame"><iframe src="home-unconfigured.html"></iframe></div>
+        <div class="meta"><h3>主页 · 未配置 <span class="badge-n">04</span></h3><p>车机信息显示未配置，仅「配置连接」按钮。</p><a href="home-unconfigured.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="home-configured.html"></iframe></div>
+        <div class="meta"><h3>主页 · 已配置 <span class="badge-n">05</span></h3><p>SSID 旁含「测试」按钮；启动成功后并排显示「快速停止」+「进入控制台」。</p><a href="home-configured.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="connect-method.html"></iframe></div>
+        <div class="meta"><h3>连接方式询问 <span class="badge-n">06</span></h3><p>底部弹层：扫码连接 / 手动配置。</p><a href="connect-method.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="scan.html"></iframe></div>
+        <div class="meta"><h3>扫码连接 <span class="badge-n">07</span></h3><p>扫码取景框，模拟识别仪表二维码。</p><a href="scan.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="connection-settings.html"></iframe></div>
+        <div class="meta"><h3>连接子页（手动配置）<span class="badge-n">08</span></h3><p>设置内可进入；P2P / 热点，保存后回主页。</p><a href="connection-settings.html" target="_blank">打开页面</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>控制台与设置</h2>
+    <div class="grid">
+      <div class="tile">
+        <div class="frame"><iframe src="console.html"></iframe></div>
+        <div class="meta"><h3>控制台 <span class="badge-n">09</span></h3><p>预览框 + 固定高度日志 + 操作按钮组，含投屏切换。</p><a href="console.html" target="_blank">打开页面</a></div>
+      </div>
+      <div class="tile">
+        <div class="frame"><iframe src="settings.html"></iframe></div>
+        <div class="meta"><h3>设置 <span class="badge-n">10</span></h3><p>车辆与连接 / CarLife 与导航 / 权限与组件 / 通用。</p><a href="settings.html" target="_blank">打开页面</a></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

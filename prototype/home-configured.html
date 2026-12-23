@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>主页 · 已配置连接</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .greet { font-size: 18px; font-weight: 500; margin: 18px 0 14px; }
+  .connect-feedback { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 10px; }
+  .connect-feedback .cf-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--on-surface-variant); }
+  .demo-bar { font-size: 11px; color: #6b6b6b; text-align: center; margin-top: 14px; }
+  .demo-bar .chip { padding: 5px 12px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="screen">
+    <div class="statusbar" data-sb></div>
+
+    <div class="content" style="padding-top:10px">
+      <!-- 顶部纯文字区 -->
+      <div class="flex-between">
+        <div>
+          <div style="font-size:20px;font-weight:500">CarWithin</div>
+          <div style="font-size:12px;color:var(--on-surface-variant);margin-top:2px">2026年12月22日 星期一 14:13</div>
+        </div>
+        <div class="demo-bar" style="margin:0;white-space:nowrap">
+          <span style="font-size:10px;color:#6b6b6b">演示</span>
+          <span class="chip sel" id="demoOk" onclick="setDemo(true)">成功</span>
+          <span class="chip" id="demoFail" onclick="setDemo(false)">失败</span>
+        </div>
+      </div>
+      <div class="greet">上午好，骑士</div>
+
+      <!-- 卡片1 车辆信息 4:3 -->
+      <div class="card vehicle-card">
+        <div class="vc-info">
+          <div class="card-title">我的座驾</div>
+          <div class="vc-name">光阳 H150</div>
+          <div class="vc-sub">25款 · 仪表投屏</div>
+        </div>
+        <div class="vc-image">
+          <div class="center">
+            <span data-icon="motor" data-size="120"></span>
+            <div style="margin-top:6px">车型图片占位</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 卡片2 连接主控：四态 -->
+      <div class="card conn-card">
+        <div class="section-label">车联组件</div>
+        <div class="comp-row"><span class="dot-red"></span><span class="comp-name">OPPO Car+</span><span class="badge" style="margin-left:auto">系统级</span></div>
+        <div class="divider"></div>
+        <div class="section-label">车机信息</div>
+        <div class="row">
+          <div><div class="ssid">EASYCONN_5G-8F2A</div><div style="font-size:11px;color:var(--on-surface-variant);margin-top:2px">已保存的连接</div></div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="badge" id="connBadge">未连接</span>
+            <button class="btn btn-outline btn-sm" id="testBtn" style="min-height:32px;padding:0 14px;font-size:12px" onclick="testHotspot()">测试</button>
+          </div>
+        </div>
+        <div class="connect-feedback" id="testFb" style="display:none;margin:8px 0 0">
+          <div class="cf-row"><span class="progress-ring"></span><span id="testFbText">正在扫描附近热点…</span></div>
+        </div>
+        <div class="divider"></div>
+
+        <!-- 空闲/连接中/失败：单一主按钮 -->
+        <div id="singleAction">
+          <button class="btn btn-primary btn-block" id="quickBtn" onclick="onQuick()">快速启动</button>
+          <div class="connect-feedback" id="fb" style="display:none">
+            <div class="cf-row"><span class="progress-ring"></span><span id="fbText">正在连接车机…</span></div>
+            <button class="btn-text muted" onclick="cancelConnect()">取消连接</button>
+          </div>
+        </div>
+        <!-- 已连接：快速停止 + 进入控制台 -->
+        <div class="action-grid" id="connectedActions" style="display:none">
+          <button class="btn btn-outline" onclick="quickStop()">快速停止</button>
+          <button class="btn btn-primary" onclick="go('console.html')">进入控制台</button>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="bottom-nav" data-nav="home"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+  var state = 'idle';   // idle | connecting | connected | failed
+  var demoSuccess = true;
+  var timer = null;
+
+  function setDemo(ok){
+    demoSuccess = ok;
+    document.getElementById('demoOk').classList.toggle('sel', ok);
+    document.getElementById('demoFail').classList.toggle('sel', !ok);
+  }
+
+  function setBadge(on){
+    var b = document.getElementById('connBadge');
+    b.textContent = on ? '已连接' : '未连接';
+    b.classList.toggle('on', on);
+  }
+
+  function showConnectedActions(on){
+    document.getElementById('singleAction').style.display = on ? 'none' : 'block';
+    document.getElementById('connectedActions').style.display = on ? 'grid' : 'none';
+  }
+
+  function onQuick(){
+    if (state === 'connecting') return;
+    state = 'connecting';
+    var btn = document.getElementById('quickBtn');
+    btn.textContent = '连接中…';
+    btn.disabled = true;
+    document.getElementById('fb').style.display = 'flex';
+    document.getElementById('fbText').textContent = '正在连接车机…';
+    timer = setTimeout(function(){
+      if (demoSuccess) {
+        state = 'connected';
+        btn.textContent = '快速启动';
+        btn.disabled = false;
+        document.getElementById('fb').style.display = 'none';
+        setBadge(true);
+        showConnectedActions(true);
+        toast('连接成功');
+      } else {
+        state = 'failed';
+        btn.textContent = '重试连接';
+        btn.disabled = false;
+        document.getElementById('fb').style.display = 'none';
+        setBadge(false);
+        toast('连接失败，请检查组件与权限');
+      }
+    }, 2400);
+  }
+
+  function quickStop(){
+    clearTimeout(timer);
+    state = 'idle';
+    document.getElementById('quickBtn').textContent = '快速启动';
+    document.getElementById('fb').style.display = 'none';
+    setBadge(false);
+    showConnectedActions(false);
+    toast('已快速停止连接');
+  }
+
+  function cancelConnect(){
+    clearTimeout(timer);
+    state = 'idle';
+    var btn = document.getElementById('quickBtn');
+    btn.textContent = '快速启动';
+    btn.disabled = false;
+    document.getElementById('fb').style.display = 'none';
+    setBadge(false);
+    toast('已取消连接');
+  }
+
+  // 热点测试：两级反馈——① 附近是否扫描到；② 是否可通信
+  var testTimers = [];
+  function testHotspot(){
+    var btn = document.getElementById('testBtn');
+    if (btn.disabled) return;
+    testTimers.forEach(clearTimeout); testTimers = [];
+    btn.disabled = true; btn.textContent = '测试中…';
+    var fb = document.getElementById('testFb');
+    var txt = document.getElementById('testFbText');
+    fb.style.display = 'flex';
+    txt.textContent = '正在扫描附近热点…';
+
+    testTimers.push(setTimeout(function(){
+      if (!demoSuccess) {
+        txt.textContent = '未发现该热点 · 请确认车机热点已开启';
+        btn.disabled = false; btn.textContent = '测试';
+        toast('附近未发现热点');
+        return;
+      }
+      // 第一级：发现热点 + 信号强度
+      txt.textContent = '已发现热点 · 信号 -52 dBm（良好）';
+      // 第二级：若已连接则验证通信，否则提示先连接
+      testTimers.push(setTimeout(function(){
+        if (state === 'connected') {
+          txt.textContent = '已连接 · 通信正常';
+          toast('测试通过：热点在附近且通信正常');
+        } else {
+          txt.textContent = '热点在附近 · 尚未连接';
+          toast('热点可发现，点击快速启动连接');
+        }
+        btn.disabled = false; btn.textContent = '测试';
+      }, 1200));
+    }, 1400));
+  }
+</script>
+</body>
+</html>
