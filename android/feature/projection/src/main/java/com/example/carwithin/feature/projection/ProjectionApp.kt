@@ -3,6 +3,7 @@ package com.example.carwithin.feature.projection
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
@@ -134,7 +136,7 @@ fun ProjectionApp(
         if (page.isOnboarding()) {
             AnimatedContent(
                 targetState = page,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().clipToBounds(),
                 transitionSpec = { pageTransition(navigation) },
                 label = "onboarding transition",
             ) { visiblePage ->
@@ -152,7 +154,7 @@ fun ProjectionApp(
             ) { padding ->
                 AnimatedContent(
                     targetState = page,
-                    modifier = Modifier.fillMaxSize().padding(padding),
+                    modifier = Modifier.fillMaxSize().padding(padding).clipToBounds(),
                     transitionSpec = { pageTransition(navigation) },
                     label = "page transition",
                 ) { visiblePage ->
@@ -194,16 +196,22 @@ fun ProjectionApp(
     }
 }
 
-private fun pageTransition(navigation: NavigationState) = run {
+private fun pageTransition(navigation: NavigationState): ContentTransform {
     val direction = navigation.direction
-    if (direction == 0) {
-        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-    } else {
-        (slideInHorizontally(tween(250, easing = FastOutSlowInEasing)) { direction * it / 5 } +
-            fadeIn(tween(200))) togetherWith
-            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -direction * it / 7 } +
-                fadeOut(tween(140)))
-    }
+    if (direction == 0) return fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+    // 明确的整页水平推入/推出；关闭默认 SizeTransform，避免切页时底栏出现/消失导致内容区域尺寸变化，
+    // 使水平滑动在纵向上产生偏移而看起来像斜向/左上方切入。
+    return ContentTransform(
+        targetContentEnter = slideInHorizontally(
+            animationSpec = tween(280, easing = FastOutSlowInEasing),
+            initialOffsetX = { width -> direction * width },
+        ) + fadeIn(tween(200)),
+        initialContentExit = slideOutHorizontally(
+            animationSpec = tween(240, easing = FastOutSlowInEasing),
+            targetOffsetX = { width -> -direction * width / 3 },
+        ) + fadeOut(tween(140)),
+        sizeTransform = null,
+    )
 }
 
 @Composable
