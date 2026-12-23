@@ -20,13 +20,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +39,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,7 +49,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.carwithin.core.designsystem.R as DesignR
-import com.example.carwithin.core.designsystem.component.CardLabel
 import com.example.carwithin.core.designsystem.component.FullscreenDrawerAction
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
@@ -230,72 +225,48 @@ fun FullscreenScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     shadowElevation = 12.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
-                    Box(Modifier.fillMaxSize()) {
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .safeDrawingPadding()
-                                .padding(vertical = 8.dp),
-                        ) {
-                            CardLabel(
-                                "全屏操作",
-                                modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 6.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .padding(vertical = 8.dp),
+                    ) {
+                        FullscreenDrawerAction(
+                            label = "退出全屏",
+                            icon = ImageVector.vectorResource(DesignR.drawable.ic_fullscreen_exit),
+                            onClick = {
+                                setMenuOpen(false)
+                                actions.back()
+                            },
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                        )
+                        if (state.carLifeRunning && ui.hasPip) {
                             FullscreenDrawerAction(
-                                label = "退出全屏",
-                                icon = ImageVector.vectorResource(DesignR.drawable.ic_fullscreen_exit),
+                                label = "悬浮窗",
+                                icon = ImageVector.vectorResource(DesignR.drawable.ic_pip),
                                 onClick = {
                                     setMenuOpen(false)
-                                    actions.back()
+                                    actions.enterPictureInPicture()
                                 },
                             )
                             HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                color = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.padding(horizontal = 18.dp),
                             )
-                            if (state.carLifeRunning && ui.hasPip) {
-                                FullscreenDrawerAction(
-                                    label = "悬浮窗",
-                                    icon = ImageVector.vectorResource(DesignR.drawable.ic_pip),
-                                    onClick = {
-                                        setMenuOpen(false)
-                                        actions.enterPictureInPicture()
-                                    },
-                                )
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                                    modifier = Modifier.padding(horizontal = 18.dp),
-                                )
-                            }
-                            FullscreenDrawerAction(
-                                label = "停止 CarLife",
-                                icon = ImageVector.vectorResource(DesignR.drawable.ic_stop_carlife),
-                                danger = true,
-                                onClick = {
-                                    setMenuOpen(false)
-                                    actions.stopCarLife()
-                                    actions.back()
-                                },
-                            )
                         }
-                        // Grab handle inset on the drawer's left inner edge, vertically centered.
-                        Box(
-                            Modifier
-                                .align(Alignment.CenterStart)
-                                .width(14.dp)
-                                .height(88.dp)
-                                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(width = 4.dp, height = 40.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            )
-                        }
+                        FullscreenDrawerAction(
+                            label = "停止 CarLife",
+                            icon = ImageVector.vectorResource(DesignR.drawable.ic_stop_carlife),
+                            danger = true,
+                            onClick = {
+                                setMenuOpen(false)
+                                actions.stopCarLife()
+                                actions.back()
+                            },
+                        )
                     }
                 }
             }

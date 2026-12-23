@@ -22,8 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.example.carwithin.core.designsystem.theme.SurfaceVariant
 
 /**
- * Fullscreen drawer row: 36dp circular icon container matching [SettingRow], title and optional
- * danger tint for destructive actions.
+ * Fullscreen drawer row: 36dp circular icon container matching [SettingRow]. Destructive actions
+ * reuse the app's red palette ([PrimaryContainer] container + [Primary] label) instead of the
+ * pale error color reserved for error messages.
  */
 @Composable
 fun FullscreenDrawerAction(
@@ -44,20 +45,23 @@ fun FullscreenDrawerAction(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(SurfaceVariant),
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (danger) colors.primaryContainer else SurfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (danger) colors.error else colors.primary,
+                tint = if (danger) colors.onPrimary else colors.primary,
                 modifier = Modifier.size(20.dp),
             )
         }
         Text(
             label,
             modifier = Modifier.weight(1f),
-            color = if (danger) colors.error else colors.onSurface,
+            color = if (danger) colors.primary else colors.onSurface,
             style = MaterialTheme.typography.bodyLarge,
         )
     }
