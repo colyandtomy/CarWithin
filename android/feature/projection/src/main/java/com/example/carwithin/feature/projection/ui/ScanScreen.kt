@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -45,7 +47,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -55,7 +56,6 @@ import com.example.carwithin.core.designsystem.component.AppTopBar
 import com.example.carwithin.core.designsystem.component.OutlineButton
 import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
-import com.example.carwithin.core.designsystem.component.RoundIconButton
 import com.example.carwithin.core.designsystem.component.SmallOutlineButton
 import com.example.carwithin.core.designsystem.component.SmallPrimaryButton
 import com.example.carwithin.core.designsystem.theme.Error
@@ -100,15 +100,6 @@ fun ScanScreen(ui: ProjectionUiState, actions: ProjectionActions) {
         AppTopBar(
             title = "扫码连接",
             subtitle = "扫描仪表盘上的 Wi-Fi 二维码",
-            onBack = actions::back,
-            trailing = {
-                RoundIconButton(
-                    icon = ImageVector.vectorResource(DesignR.drawable.ic_flashlight),
-                    contentDescription = if (torchOn) "关闭手电筒" else "打开手电筒",
-                    onClick = { torchOn = !torchOn },
-                    active = torchOn,
-                )
-            },
         )
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -209,34 +200,36 @@ fun ScanScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                         }
                     }
                 }
-                else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            "将仪表盘上的 Wi-Fi 二维码放入框内",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            "自动识别车机热点 SSID 与连接参数",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
-                        )
-                    }
-                }
+                else -> Unit
             }
             scanError?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Error)
             }
 
+            // 手电筒按钮：位于扫描框正下方，圆形大尺寸便于点击
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(68.dp).clip(CircleShape)
+                        .background(
+                            if (torchOn) colors.primary.copy(alpha = 0.18f)
+                            else colors.surfaceVariant
+                        )
+                        .clickable { torchOn = !torchOn },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        ImageVector.vectorResource(DesignR.drawable.ic_flashlight),
+                        contentDescription = if (torchOn) "关闭手电筒" else "打开手电筒",
+                        tint = if (torchOn) colors.primary else colors.onSurface,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+
             OutlineButton(
-                text = "手动配置（扫描热点）",
-                onClick = actions::openConnectionFromHome,
+                text = "取消",
+                onClick = actions::back,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "也可以进入连接设置，扫描附近热点后选择仪表热点并使用默认密码连接。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
             )
         }
     }
