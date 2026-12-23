@@ -24,10 +24,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -102,8 +100,8 @@ fun ScanScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             subtitle = "扫描仪表盘上的 Wi-Fi 二维码",
         )
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp).navigationBarsPadding(),
+            Modifier.fillMaxSize()
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 24.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
@@ -206,8 +204,11 @@ fun ScanScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Error)
             }
 
-            // 手电筒按钮：位于扫描框正下方，圆形大尺寸便于点击
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // 手电筒按钮：在二维码框与底部取消按钮之间垂直居中
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
                     Modifier.size(68.dp).clip(CircleShape)
                         .background(
