@@ -142,7 +142,30 @@ class AndroidP2pTransport(
         scanning = true
         val gen = ++generation
         if (route == null) listener?.connectionStatus("正在扫描 P2P 设备…", false)
-        requestDiscovery(gen, 0)
+        resetPeerCacheThenDiscover(gen)
+    }
+
+    /**
+     * A failed or cancelled connect makes the system P2P service remove that peer from its
+     * device list (for example in InactiveState after a group negotiation failure), while
+     * wpa_supplicant keeps the peer cached as "already reported" and never emits
+     * P2P-DEVICE-FOUND for it again. The device then stays invisible to every later scan
+     * until the phone reboots (which restarts supplicant).
+     *
+     * Issuing STOP_DISCOVERY while the service is idle makes the framework call
+     * p2pFlush(), clearing supplicant's cached peer entries, so the following discovery
+     * reports every nearby device again - including the one that just failed.
+     */
+    private fun resetPeerCacheThenDiscover(gen: Int) {
+        val m = manager ?: return
+        val proceed = {
+            if (current(gen) && scanning) requestDiscovery(gen, 0)
+        }
+        m.stopPeerDiscovery(channel, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() = proceed()
+
+            override fun onFailure(reason: Int) = proceed()
+        })
     }
 
     private fun requestDiscovery(gen: Int, attempt: Int) {
