@@ -74,6 +74,7 @@ data class ProjectionState(
     val connectionText: String get() = link.message
     val connected: Boolean get() = link.isConnected
     val connecting: Boolean get() = link.isConnecting
+    val peerScanning: Boolean get() = link.scanning
     val peers: List<PeerDevice> get() = link.peers
     val existingPeer: PeerTarget? get() = link.existingPeer
     val hotspot: HotspotInfo? get() = link.hotspot

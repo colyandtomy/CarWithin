@@ -49,6 +49,7 @@ class LinkCoordinator(
     private var connectionText = "仪表未连接"
     private var connectingTarget: PeerTarget? = null
     private var connectingAutomatic = false
+    private var scanning = false
 
     init {
         transport.setListener(object : PeerTransport.Listener {
@@ -72,6 +73,11 @@ class LinkCoordinator(
                 }
                 listener.stateChanged()
             }
+            override fun scanning(active: Boolean) = post {
+                if (scanning == active) return@post
+                scanning = active
+                listener.stateChanged()
+            }
         })
     }
 
@@ -84,7 +90,14 @@ class LinkCoordinator(
                 connectionText,
             )
             connecting -> LinkState.Connecting(connectionText, connectingTarget, connectingAutomatic)
-            else -> LinkState.Disconnected(connectionText, peers, showAll, existingPeer, hotspot)
+            else -> LinkState.Disconnected(
+                connectionText,
+                peers,
+                showAll,
+                existingPeer,
+                hotspot,
+                scanning = scanning,
+            )
         }
     }
 
@@ -96,6 +109,7 @@ class LinkCoordinator(
 
     fun connect(device: PeerDevice) {
         if (route != null || connecting || !spec.matchesP2p(device.name, showAll())) return
+        stopScanFeedback()
         runCatching { PeerTarget(device.name, device.address) }
             .onSuccess { transport.connect(it, false) }
             .onFailure { listener.log("设备缺少完整名称或地址") }
@@ -105,18 +119,27 @@ class LinkCoordinator(
         if (route != null || connecting || existingPeer != peer ||
             !spec.matchesP2p(peer.name(), showAll())
         ) return
+        stopScanFeedback()
         transport.connect(peer, false, true)
     }
 
     fun connectSavedTarget(target: PeerTarget) {
         if (!spec.supportsPeer || route != null || connecting) return
         if (!spec.matchesP2p(target.name(), showAll())) return
+        stopScanFeedback()
         transport.connect(target, false)
     }
 
     fun automaticConnect(target: PeerTarget) {
         if (!spec.supportsPeer || connecting) return
+        stopScanFeedback()
         transport.connect(target, true, false)
+    }
+
+    private fun stopScanFeedback() {
+        if (!scanning) return
+        scanning = false
+        listener.stateChanged()
     }
 
     fun disconnect() {
@@ -125,6 +148,7 @@ class LinkCoordinator(
         existingPeer = null
         hotspot = null
         peers = emptyList()
+        scanning = false
         if (!apRoute) {
             // Clear the P2P route immediately: the transport disconnect callback is async and a
             // subsequent hotspot join must not be blocked by a stale route.
@@ -219,6 +243,7 @@ class LinkCoordinator(
         connecting = false
         connectingTarget = null
         connectingAutomatic = false
+        scanning = false
         if (next != null) {
             connectionText = "P2P 已连接 · ${next.target.name()}"
             // A newly established P2P connection replaces any previously saved hotspot.

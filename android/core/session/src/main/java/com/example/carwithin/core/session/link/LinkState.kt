@@ -16,6 +16,7 @@ sealed interface LinkState {
     val hotspot: HotspotInfo? get() = null
     val isConnected: Boolean get() = false
     val isConnecting: Boolean get() = false
+    val scanning: Boolean get() = false
     val route: InstrumentRoute? get() = null
     val kind: LinkKind? get() = null
 
@@ -25,6 +26,7 @@ sealed interface LinkState {
         val showAll: Boolean = false,
         override val existingPeer: PeerTarget? = null,
         override val hotspot: HotspotInfo? = null,
+        override val scanning: Boolean = false,
     ) : LinkState
 
     data class Connecting(

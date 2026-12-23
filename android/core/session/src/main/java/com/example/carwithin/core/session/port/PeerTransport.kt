@@ -14,6 +14,9 @@ interface PeerTransport {
 
         /** Explicit P2P connection or scan failure that should surface as a toast. */
         fun failure(message: String) {}
+
+        /** True while a nearby P2P scan is in progress so the UI can show scan feedback. */
+        fun scanning(active: Boolean) {}
     }
 
     fun setListener(listener: Listener)

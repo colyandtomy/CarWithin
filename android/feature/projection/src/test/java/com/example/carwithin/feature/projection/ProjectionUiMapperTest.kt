@@ -145,8 +145,7 @@ class ProjectionUiMapperTest {
     }
 
 
-    @Test fun homeConnectionStateTracksHotspotAndSavedConnection() {
-        assertEquals(HomeConnectionState.UNCONFIGURED, StatusTextMapper.homeConnectionState(ProjectionState()))
+    @Test fun homeConnectionStateTracksHotspotAndSavedConnection() {        assertEquals(HomeConnectionState.UNCONFIGURED, StatusTextMapper.homeConnectionState(ProjectionState()))
         val saved = ProjectionState(
             settings = ProjectionState().settings.copy(rememberedHotspot = "EASYCONN_5G-8F2A/aa:bb:cc:dd:ee:ff/192.168.49.1"),
         )
@@ -235,6 +234,28 @@ class ProjectionUiMapperTest {
             hotspotState = HotspotState.Failed("请检查组件与权限"),
         )
         assertFalse(StatusTextMapper.quickActionStop(failedIdle))
+    }
+
+    @Test fun peerScanningIsExposedToUiState() {
+        val scanning = ProjectionState(link = LinkState.Disconnected(scanning = true))
+        val ui = ProjectionUiMapper.map(
+            bound = true,
+            session = scanning,
+            environment = ProjectionEnvironment(),
+            preferredHostName = null,
+            resumed = true,
+            floatingPreview = false,
+        )
+        assertTrue(ui.peerScanning)
+        val idleUi = ProjectionUiMapper.map(
+            bound = true,
+            session = ProjectionState(),
+            environment = ProjectionEnvironment(),
+            preferredHostName = null,
+            resumed = true,
+            floatingPreview = false,
+        )
+        assertFalse(idleUi.peerScanning)
     }
 
     private fun route(): InstrumentRoute = InstrumentRoute(

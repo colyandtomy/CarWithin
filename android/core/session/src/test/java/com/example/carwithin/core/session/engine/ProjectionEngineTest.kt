@@ -194,6 +194,7 @@ class ProjectionEngineTest {
         }
         fun emitFailure(message: String) { currentListener?.failure(message) }
         fun emitPeers(peers: List<PeerDevice>) { currentListener?.peers(peers) }
+        fun emitScanning(active: Boolean) { currentListener?.scanning(active) }
     }
 
     private class FakeProtocol(
@@ -843,6 +844,32 @@ class ProjectionEngineTest {
         assertEquals(1, h.transport.scans.size)
         assertEquals(1, h.transport.inspects.size)
         h.dispatch(ProjectionAction.PauseOutput)
+    }
+
+    @Test
+    fun scanningFeedbackSurfacesWhileScanningAndClearsWhenConnecting() = runTest {
+        val h = harness()
+        h.transport.emitScanning(true)
+        h.pump()
+        var state = h.engine.state.value
+        assertTrue(state.peerScanning)
+        assertTrue(state.link is LinkState.Disconnected)
+        assertTrue((state.link as LinkState.Disconnected).scanning)
+
+        h.transport.emitScanning(false)
+        h.pump()
+        assertFalse(h.engine.state.value.peerScanning)
+
+        h.transport.emitScanning(true)
+        h.pump()
+        assertTrue(h.engine.state.value.peerScanning)
+        h.dispatch(ProjectionAction.ConnectPeer(PeerDevice("EASYCONN_5G-8F2A", "12:5b:ad:ce:67:54")))
+        h.transport.emitStatus("正在查找所选仪表…", connecting = true)
+        h.pump()
+        state = h.engine.state.value
+        assertFalse(state.peerScanning)
+        assertTrue(state.link is LinkState.Connecting)
+        assertEquals(1, h.transport.connects.size)
     }
 
     @Test

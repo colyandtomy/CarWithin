@@ -46,6 +46,7 @@ data class ProjectionUiState(
     val serviceRunning: Boolean = false,
     val hotspotNetworks: List<HotspotScanItem> = emptyList(),
     val hotspotScanning: Boolean = false,
+    val peerScanning: Boolean = false,
     val hotspotConnectingSsid: String? = null,
     val hotspotError: String? = null,
     val hotspotErrorFromQr: Boolean = false,

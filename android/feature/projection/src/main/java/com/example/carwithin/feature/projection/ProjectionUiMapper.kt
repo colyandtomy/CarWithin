@@ -53,6 +53,7 @@ object ProjectionUiMapper {
             serviceRunning = session.carLifeRunning || session.outputRunning,
             hotspotNetworks = StatusTextMapper.hotspotItems(session, model),
             hotspotScanning = hotspotState is HotspotState.Scanning,
+            peerScanning = session.peerScanning,
             hotspotConnectingSsid = (hotspotState as? HotspotState.Connecting)?.ssid,
             hotspotError = (hotspotState as? HotspotState.Failed)?.message,
             hotspotErrorFromQr = (hotspotState as? HotspotState.Failed)?.fromQr == true,

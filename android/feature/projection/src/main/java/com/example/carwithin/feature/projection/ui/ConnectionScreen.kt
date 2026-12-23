@@ -79,6 +79,7 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
             // 连接信息：展示并管理已保存连接（建立/断开/删除）
             SectionCard {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val hasSaved = ui.savedConnectionName != null
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -95,20 +96,21 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                 color = colors.onSurfaceVariant,
                             )
                         }
-                        if (ui.savedConnectionName != null || state.connected || state.instrumentConnecting) {
+                        if (hasSaved) {
                             StatusBadge(ui.connectionBadge, active = ui.connectionBadgeActive)
                         }
                     }
-                    if (ui.savedConnectionName == null) {
+                    if (!hasSaved) {
                         Text(
                             "点击右上角扫码连接，或在下方扫描并选择仪表热点，连接成功后会自动保存。",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    val hasSaved = ui.savedConnectionName != null
-                    val active = state.connected || state.instrumentConnecting
-                    if (hasSaved || active) {
+                    // 此卡片只管理已保存的连接：首次扫描连接在成功保存前由下方 Wi-Fi Direct
+                    // 列表展示进度，不在此处出现取消/断开操作。
+                    if (hasSaved) {
+                        val active = state.connected || state.instrumentConnecting
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -127,13 +129,11 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                     enabled = ui.environment.wifiEnabled,
                                 )
                             }
-                            if (hasSaved) {
-                                OutlineButton(
-                                    text = "删除连接信息",
-                                    onClick = actions::forgetSavedConnection,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                            OutlineButton(
+                                text = "删除连接信息",
+                                onClick = actions::forgetSavedConnection,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
@@ -180,11 +180,25 @@ fun ConnectionScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                                 )
                             }
                             PrimaryButton(
-                                text = "扫描热点",
+                                text = if (ui.peerScanning) "正在扫描…" else "扫描热点",
                                 onClick = actions::scanPeers,
                                 modifier = Modifier.fillMaxWidth(),
-                                enabled = ui.environment.wifiEnabled && !state.instrumentConnecting,
+                                enabled = ui.environment.wifiEnabled &&
+                                    !state.instrumentConnecting && !ui.peerScanning,
                             )
+                            if (ui.peerScanning) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    ProgressRing(size = 16.dp, strokeWidth = 2.dp)
+                                    Text(
+                                        "正在扫描附近的 Wi-Fi Direct 设备…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
 
                             val connectingSsid = ui.hotspotConnectingSsid
                             if (state.instrumentConnecting) {

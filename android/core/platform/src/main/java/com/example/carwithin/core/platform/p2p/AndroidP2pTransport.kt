@@ -55,6 +55,8 @@ class AndroidP2pTransport(
     private var pendingScan = false
     private var recentCancelTarget: PeerTarget? = null
     private var recentCancelToken = 0
+    private var scanFeedbackActive = false
+    private var scanFeedbackToken = 0
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -132,6 +134,7 @@ class AndroidP2pTransport(
             // stale group is still formed hides the instrument from the peer list.
             pendingScan = true
             listener?.connectionStatus("正在断开上一次连接，稍候扫描…", false)
+            beginScanFeedback()
             return
         }
         startDiscovery()
@@ -142,7 +145,32 @@ class AndroidP2pTransport(
         scanning = true
         val gen = ++generation
         if (route == null) listener?.connectionStatus("正在扫描 P2P 设备…", false)
+        beginScanFeedback()
         resetPeerCacheThenDiscover(gen)
+    }
+
+    /**
+     * Keeps the scan-progress indicator visible for a bounded time while discovery runs, so
+     * pressing "扫描热点" gives immediate feedback even when no device answers right away.
+     * Cleared early when a connection starts or the scan fails.
+     */
+    private fun beginScanFeedback() {
+        scanFeedbackToken++
+        val token = scanFeedbackToken
+        if (!scanFeedbackActive) {
+            scanFeedbackActive = true
+            listener?.scanning(true)
+        }
+        main.postDelayed({
+            if (token == scanFeedbackToken) endScanFeedback()
+        }, SCAN_FEEDBACK_MS)
+    }
+
+    private fun endScanFeedback() {
+        scanFeedbackToken++
+        if (!scanFeedbackActive) return
+        scanFeedbackActive = false
+        listener?.scanning(false)
     }
 
     /**
@@ -197,6 +225,7 @@ class AndroidP2pTransport(
                     return
                 }
                 scanning = false
+                endScanFeedback()
                 val message = "P2P 扫描失败（$reason），请检查 Wi-Fi 和定位开关"
                 listener?.log(message)
                 if (!connecting && route == null) {
@@ -269,6 +298,7 @@ class AndroidP2pTransport(
             listener?.failure("正在取消上一次连接，请稍候重试")
             return
         }
+        endScanFeedback()
         val gen = ++generation
         scanning = false
         requestedConnection = false
@@ -378,6 +408,7 @@ class AndroidP2pTransport(
         val previousTarget = target
         val cancelPending = requestedConnection && connecting
         val mayHaveGroup = requestedConnection || awaitingGroup || route != null
+        endScanFeedback()
         generation++
         scanning = false
         requestedConnection = false
@@ -590,6 +621,8 @@ class AndroidP2pTransport(
         generation++
         cleanupToken++
         recentCancelToken++
+        scanFeedbackToken++
+        scanFeedbackActive = false
         cleanupTarget = null
         recentCancelTarget = null
         pendingScan = false
@@ -614,5 +647,6 @@ class AndroidP2pTransport(
         const val DISCOVERY_RETRY_MS = 600L
         const val PEER_POLL_MS = 1_000L
         const val PEER_POLL_ATTEMPTS = 6
+        const val SCAN_FEEDBACK_MS = 6_000L
     }
 }
