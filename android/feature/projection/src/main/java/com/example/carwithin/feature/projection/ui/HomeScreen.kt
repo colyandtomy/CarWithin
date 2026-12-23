@@ -48,13 +48,11 @@ import com.example.carwithin.feature.projection.R as FeatureR
 import com.example.carwithin.core.designsystem.component.AppTextButton
 import com.example.carwithin.core.designsystem.component.CardDivider
 import com.example.carwithin.core.designsystem.component.OutlineButton
-import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.RoundIconButton
 import com.example.carwithin.core.designsystem.component.SectionCard
 import com.example.carwithin.core.designsystem.component.TabTitleBar
 import com.example.carwithin.core.designsystem.component.StatusDot
-import com.example.carwithin.core.designsystem.theme.Error
 import com.example.carwithin.core.designsystem.theme.OnSurface
 import com.example.carwithin.core.designsystem.theme.OnSurfaceVariant
 import com.example.carwithin.core.designsystem.theme.Primary
@@ -190,32 +188,7 @@ fun HomeScreen(ui: ProjectionUiState, actions: ProjectionActions) {
                     },
                 )
 
-                when (ui.homeState) {
-                    HomeConnectionState.CONNECTING,
-                    HomeConnectionState.CONNECTED,
-                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
-                        text = "快速停止",
-                        onClick = actions::quickStop,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HomeConnectionState.FAILED -> {
-                        Text(
-                            state.lastError?.message ?: state.outputFailure ?: "请检查组件与权限",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Error,
-                        )
-                        PrimaryButton(
-                            text = "重试连接",
-                            onClick = actions::retryConnection,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    else -> PrimaryButton(
-                        text = "快速启动",
-                        onClick = actions::startCarLife,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                QuickActionButton(ui, actions, errorSpacing = 14.dp)
             }
         }
         }

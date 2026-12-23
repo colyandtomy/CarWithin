@@ -40,7 +40,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.carwithin.core.designsystem.R as DesignR
 import com.example.carwithin.core.designsystem.component.LogPanel
 import com.example.carwithin.core.designsystem.component.OutlineButton
-import com.example.carwithin.core.designsystem.component.PrimaryButton
 import com.example.carwithin.core.designsystem.component.ProgressRing
 import com.example.carwithin.core.designsystem.component.StatusDot
 import com.example.carwithin.core.designsystem.component.TabTitleBar
@@ -51,7 +50,6 @@ import com.example.carwithin.core.designsystem.theme.Primary
 import com.example.carwithin.core.designsystem.theme.Success
 import com.example.carwithin.core.designsystem.theme.SurfaceVariant
 import com.example.carwithin.core.session.link.HotspotState
-import com.example.carwithin.feature.projection.HomeConnectionState
 import com.example.carwithin.feature.projection.ProjectionActions
 import com.example.carwithin.feature.projection.ProjectionUiState
 import com.example.carwithin.feature.projection.StatusTextMapper
@@ -127,25 +125,7 @@ fun ConsoleScreen(
 
             // 操作按钮组
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (ui.homeState) {
-                    HomeConnectionState.CONNECTING,
-                    HomeConnectionState.CONNECTED,
-                    HomeConnectionState.RUNNING_UNLINKED -> PrimaryButton(
-                        text = "快速停止",
-                        onClick = actions::quickStop,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HomeConnectionState.FAILED -> PrimaryButton(
-                        text = "重试连接",
-                        onClick = actions::retryConnection,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    else -> PrimaryButton(
-                        text = "快速启动",
-                        onClick = actions::startCarLife,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                QuickActionButton(ui, actions)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlineButton(
                         text = "全屏显示",
