@@ -14,15 +14,11 @@ import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
-import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
+import android.graphics.SurfaceTexture
+import android.view.TextureView
 import android.view.ViewConfiguration
 import kotlin.math.abs
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -50,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -108,6 +105,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
@@ -142,7 +144,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color as UiColor
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -529,6 +533,7 @@ class MainActivity : ComponentActivity() {
         val service = projection
         val state = service?.state?.collectAsState()?.value ?: ProjectionState()
         val pageState = rememberSaveableStateHolder()
+        val previewHost = remember { PreviewHostState() }
         LaunchedEffect(resumed, state.pictureReady, state.fullAmapPending) {
             if (resumed && state.pictureReady && state.fullAmapPending && service != null) {
                 // The car host can still bring its default navigation to the front after the first video frame.
@@ -705,6 +710,10 @@ class MainActivity : ComponentActivity() {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { previewHost.updateRootOrigin(it.positionInRoot()) },
+        ) {
         if (inFullscreen) {
             BoxWithConstraints(Modifier.fillMaxSize().background(UiColor(0xFF030819))) {
                 val videoRatio = state.width.toFloat() / state.height.coerceAtLeast(1)
@@ -715,7 +724,14 @@ class MainActivity : ComponentActivity() {
                     Modifier.fillMaxWidth().aspectRatio(videoRatio)
                 }
                 Box(fit.align(Alignment.Center)) {
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView(it, service) })
+                    PreviewSlotBox(
+                        host = previewHost,
+                        kind = PreviewSlotKind.Fullscreen,
+                        active = true,
+                        radius = 0.dp,
+                        border = null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     val card by service.batteryCard.frame.collectAsState()
                     BatteryOverlay(card, Modifier.fillMaxSize())
                 }
@@ -733,6 +749,7 @@ class MainActivity : ComponentActivity() {
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight(0.65f)
                             .width(24.dp)
+                            .zIndex(3f)
                             .systemGestureExclusion()
                             .pointerInput(drawerWidthPx) {
                                 var drag = 0f
@@ -774,6 +791,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             Modifier
                                 .fillMaxSize()
+                                .zIndex(3f)
                                 .graphicsLayer { alpha = fullscreenDrawerProgress.value * 0.45f }
                                 .background(UiColor.Black)
                                 .pointerInput(Unit) { detectTapGestures { setFullscreenMenuOpen(false) } },
@@ -788,6 +806,7 @@ class MainActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
+                            .zIndex(3f)
                             .fillMaxHeight()
                             .width(drawerWidth + railWidth + railGap * 2)
                             .offset {
@@ -903,6 +922,7 @@ class MainActivity : ComponentActivity() {
                         visible = fullscreenMenuHint,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
+                            .zIndex(3f)
                             .safeDrawingPadding()
                             .padding(end = 20.dp),
                         enter = fadeIn(tween(200)),
@@ -1009,15 +1029,28 @@ class MainActivity : ComponentActivity() {
                             )
                             return@SaveableStateProvider
                         }
+                        val scrollState = rememberScrollState()
                         Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            Modifier.fillMaxSize()
+                                .onGloballyPositioned { coordinates ->
+                                    val topLeft = coordinates.positionInRoot()
+                                    previewHost.updateHomeViewport(
+                                        Rect(
+                                            topLeft.x,
+                                            topLeft.y,
+                                            topLeft.x + coordinates.size.width,
+                                            topLeft.y + coordinates.size.height,
+                                        ),
+                                    )
+                                }
+                                .verticalScroll(scrollState)
                                 .padding(horizontal = 20.dp, vertical = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(22.dp),
                         ) {
                             when (visiblePage) {
                                 Page.HOME -> {
                                     if (service == null) Text("正在启动投屏服务…")
-                                    else Home(service, state, { showOutput(Page.HOME) }, ::showPairing, { page = Page.FULLSCREEN }, visiblePage == page)
+                                    else Home(service, state, { showOutput(Page.HOME) }, ::showPairing, { page = Page.FULLSCREEN }, visiblePage == page, previewHost, scrollState)
                                 }
                                 Page.OUTPUT -> if (service != null) Output(service, state, ::showPairing)
                                 Page.VEHICLES -> if (service != null) VehiclePairing(service, state)
@@ -1282,6 +1315,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (service != null) {
+            PreviewHost(previewHost, service)
+        }
         result?.let { detail ->
             AlertDialog(
                 onDismissRequest = { result = null },
@@ -1356,6 +1392,7 @@ class MainActivity : ComponentActivity() {
             UpdateInstallDialog(update, install, resumed) {
                 downloadingUpdate = null
             }
+        }
         }
     }
 
@@ -1432,6 +1469,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Home(
         service: ProjectionService, state: ProjectionState, showOutput: () -> Unit, showPairing: () -> Unit, fullScreen: () -> Unit, showLiveSurface: Boolean,
+        previewHost: PreviewHostState, scrollState: ScrollState,
     ) {
         val colors = MaterialTheme.colorScheme
         Group {
@@ -1570,7 +1608,15 @@ class MainActivity : ComponentActivity() {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(state.width.toFloat() / state.height)
                     .clip(RoundedCornerShape(14.dp)).background(UiColor(0xFF080F24))) {
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView(it, service) })
+                    PreviewSlotBox(
+                        host = previewHost,
+                        kind = PreviewSlotKind.Home,
+                        active = true,
+                        radius = 14.dp,
+                        border = null,
+                        modifier = Modifier.fillMaxSize(),
+                        scrollState = scrollState,
+                    )
                     val card by service.batteryCard.frame.collectAsState()
                     BatteryOverlay(card, Modifier.fillMaxSize())
                 }
@@ -2430,6 +2476,58 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    @Composable
+    private fun PreviewHost(host: PreviewHostState, service: ProjectionService) {
+        val slot = host.slot ?: return
+        val density = LocalDensity.current
+        val rootOrigin = host.rootOrigin
+        // Home bounds are stored in the scroll content's space; fullscreen bounds are on-screen.
+        val bounds = slot.bounds
+        val onScreen = slot.present
+        val homeScroll = if (slot.kind == PreviewSlotKind.Home) host.homeScroll else null
+        val x = (bounds.left - rootOrigin.x).roundToInt()
+        val baseTop = bounds.top - rootOrigin.y
+        val width = with(density) { bounds.width.toDp() }
+        val height = with(density) { bounds.height.toDp() }
+        val radius = RoundedCornerShape(slot.radius)
+        val viewport = slot.viewport
+
+        var modifier = Modifier
+            .zIndex(if (slot.active) 2f else -1f)
+            .offset {
+                // Read ScrollState.value during placement so the overlay moves in the same layout
+                // frame as the scrolled home content instead of a frame late via state feedback.
+                val scroll = homeScroll?.value ?: 0
+                val top = if (onScreen) (baseTop - scroll).roundToInt() else PREVIEW_OFFSCREEN_OFFSET
+                IntOffset(x, top)
+            }
+            .size(width, height)
+        if (viewport != null) {
+            modifier = modifier.drawWithContent {
+                val scroll = homeScroll?.value ?: 0
+                clipRect(
+                    left = viewport.left - bounds.left,
+                    top = viewport.top - baseTop + scroll,
+                    right = viewport.right - bounds.left,
+                    bottom = viewport.bottom - baseTop + scroll,
+                ) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+        }
+        modifier = modifier.clip(radius)
+        slot.border?.let { border ->
+            modifier = modifier.border(1.dp, border, radius)
+        }
+
+        Box(modifier) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { previewView(it, service) },
+            )
+        }
+    }
+
     private fun previewView(context: Context, service: ProjectionService) = PreviewView(context, service, { fullAmapEnabled }) {
         if (!service.state.value.fullAmapPending) {
             val state = service.state.value
@@ -2618,7 +2716,7 @@ private class PreviewView(
     private val fullAmapEnabled: () -> Boolean,
     private val openAmap: () -> Unit,
 ) :
-    SurfaceView(context), SurfaceHolder.Callback {
+    TextureView(context), TextureView.SurfaceTextureListener {
     private var surface: android.view.Surface? = null
     private var dragging = false
     private var lastX = 0f
@@ -2626,26 +2724,32 @@ private class PreviewView(
     private var dockDown: Pair<Float, Float>? = null
     private var gesture = 0
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val ui = Handler(Looper.getMainLooper())
 
     init {
-        holder.addCallback(this)
+        surfaceTextureListener = this
         contentDescription = "CarLife 画面与触控区域"
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        surface = holder.surface
-        service.attachPreview(holder.surface)
+    override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+        val next = android.view.Surface(surfaceTexture)
+        surface = next
+        service.attachPreview(next)
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) = Unit
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
+    override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
         gesture++
         cancelTouch()
-        surface?.let(service::detachPreview)
+        surface?.let { current ->
+            service.detachPreview(current)
+            current.release()
+        }
         surface = null
+        return true
     }
+
+    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -2713,19 +2817,16 @@ private class PreviewView(
 
         val serial = gesture
         // Scale the whole video frame first. The decoder buffer size can differ from the view size.
-        val pixels = Bitmap.createBitmap(320, 150, Bitmap.Config.ARGB_8888)
-        try {
-            PixelCopy.request(this, pixels, { result ->
-                val isAmap = result == PixelCopy.SUCCESS && AmapDock.matches(
-                    pixels.getPixel(7, 40), pixels.getPixel(10, 44), pixels.getPixel(12, 46))
-                pixels.recycle()
-                if (gesture == serial && isAttachedToWindow && service.state.value.pictureReady) {
-                    if (isAmap && fullAmapEnabled()) openAmap() else forward()
-                }
-            }, ui)
-        } catch (_: IllegalArgumentException) {
-            pixels.recycle()
+        val pixels = runCatching { getBitmap(320, 150) }.getOrNull()
+        if (pixels == null) {
             forward()
+            return
+        }
+        val isAmap = AmapDock.matches(
+            pixels.getPixel(7, 40), pixels.getPixel(10, 44), pixels.getPixel(12, 46))
+        pixels.recycle()
+        if (gesture == serial && isAttachedToWindow && service.state.value.pictureReady) {
+            if (isAmap && fullAmapEnabled()) openAmap() else forward()
         }
     }
 
